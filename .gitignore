@@ -1,0 +1,33 @@
+build*/
+
+# OBJ is both an object-file suffix and the source model format used here.
+!assets/models/*.obj
+!assets/estate/*.obj
+
+
+/artifacts/
+/assets/models/viking_room.obj
+/assets/textures/viking_room.png
+/.vs/
+/.vscode/
+/.idea/
+cmake-build-*/
+CMakeUserPresets.json
+__pycache__/
+*.pyc
+*.log
+*.spv
+*.exe
+*.dll
+*.zip
+*.7z
+.env*
+*.pem
+*.key
+/deps/glfw/deps/*
+!/deps/glfw/deps/wayland/
+
+# Local task histories reference private logs and captures.
+/docs/plans/2026-09-*.md
+/docs/plans/2026-12-13-*.md
+/docs/plans/2026-12-14-instance-benchmark.md

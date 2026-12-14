@@ -1,0 +1,71 @@
+# 构建与验证
+
+入口：[AGENTS.md](../AGENTS.md)。命令从独立 VulkanRenderer 根目录执行；工具由 PATH 或显式环境配置提供。需要 CMake >= 3.29、支持 C++20 的编译器、Ninja、含 glslc 和 Vulkan-Hpp 头文件的 Vulkan SDK，以及满足项目 feature 要求的 GPU/驱动。
+
+## 构建命令
+
+PowerShell，使用独立 Debug/Release 缓存：
+
+```powershell
+cmake -S . -B build-debug -G Ninja -DCMAKE_BUILD_TYPE=Debug
+cmake --build build-debug
+.\build-debug\VulkanRenderer.exe --smoke-test
+.\build-debug\VulkanRenderer.exe --validation-test
+.\build-debug\VulkanRenderer.exe --scene-test
+
+cmake -S . -B build-release -G Ninja -DCMAKE_BUILD_TYPE=Release
+cmake --build build-release
+.\build-release\VulkanRenderer.exe --smoke-test
+```
+
+Git Bash/MSYS2：
+
+```bash
+BUILD_DIR=build-debug BUILD_TYPE=Debug bash ./run.sh --smoke-test
+BUILD_DIR=build-debug BUILD_TYPE=Debug bash ./run.sh --validation-test
+BUILD_DIR=build-debug BUILD_TYPE=Debug bash ./run.sh --scene-test
+BUILD_DIR=build-release BUILD_TYPE=Release bash ./run.sh --smoke-test
+```
+
+run.sh 默认 Ninja、Debug 和脚本旁 build，转发所有位置参数给可执行文件。它支持环境变量 CC/CXX（由 CMake 首次配置读取）、CMAKE_COMMAND、CMAKE_GENERATOR、CMAKE_MAKE_PROGRAM。改变编译器/生成器时使用新的构建目录。脚本当前只在 build 根目录找可执行文件，因此不要把可配置 generator 当作已支持 Visual Studio/Ninja Multi-Config 的自动运行；多配置输出需手工从配置子目录运行。
+
+脚本通过 `--parallel` 将默认并发限制为 2，`CMAKE_BUILD_PARALLEL_LEVEL` 可指定正整数覆盖。出现 `cc1plus.exe: out of memory` 时用 `CMAKE_BUILD_PARALLEL_LEVEL=1 ./run.sh --smoke-test` 继续构建，无须删除缓存。PowerShell 原生构建可用 `cmake --build build-debug --parallel 1`。这只能降低同时编译的内存需求，不保证任意系统内存压力下都能成功。
+
+编译器不在 PATH 时通过 `-DCMAKE_C_COMPILER` / `-DCMAKE_CXX_COMPILER` 指定本机实际路径。按当前 Shell 选择上述命令，不要求 PowerShell 为构建而切换到 Bash。命令列表是可选操作，不表示每次修改必须执行全部命令。
+
+## 通用检查与按范围触发的检查
+
+每次修改都核对相关事实、接口和文档，并记录实际执行与未执行的检查。影响运行行为的修改检查构建退出状态及相关运行日志；影响渲染行为的修改进行 Debug 日志和相关视觉检查。纯文档修改只检查事实、链接和格式。
+
+| 修改范围 | 必要检查 | 触发说明 |
+| --- | --- | --- |
+| 纯文档 | 事实、链接、格式 | 不要求构建或 GPU 运行 |
+| Shader / 材质 | Shader 编译、Debug 日志、相关视觉效果 | 新增/修改 Shader 接口时核对 Descriptor 和 Pipeline ABI；修改依赖规则时叠加构建检查 |
+| 同步 / 资源生命周期 | 相关构建、Debug 日志和视觉检查，加显式同步验证、持续运行、退出路径 | 覆盖正常退出及受改动影响的异常退出；无需无条件遍历所有相机操作 |
+| Swapchain / 尺寸相关资源 | 相关构建、Debug 日志和视觉检查，加连续缩放、最小化恢复、比例变化 | 改动共享附件或释放时机时叠加同步/生命周期检查 |
+| 构建 / 资源路径 | 干净构建、增量构建、部署结果、从其他工作目录启动 | 影响 Shader 或运行输出时叠加对应渲染检查 |
+| 相机 / 输入 / FPS | 相关构建、Debug 日志，受影响的移动、视角、重置或标题表现 | 仅修改相关功能时检查对应控制；投影/尺寸联动时叠加比例变化检查 |
+
+跨范围修改取相关行的并集。Release 回归在修改构建配置、优化相关行为、Debug/Release 条件代码或发布产物时触发。未能完成必要检查应记录原因和剩余风险，不能把矩阵当成已经执行的记录。
+
+## 检查方法与判定边界
+
+1. Debug 启用 `VK_LAYER_KHRONOS_validation`；缺少此层会直接失败。检查构建/Shader 编译退出状态，以及整个运行到进程退出的 stdout/stderr。
+2. 检查 `GPU: ... | MSAA: ...x`、`[Vulkan validation]` 和 `Validation warnings: ..., errors: ...`；不得有未解释的新 warning、error、VUID、Fatal 或崩溃。当前错误计数非零使程序失败，warning 不自动使退出码失败。
+3. 日志汇总在 Application::run 返回前打印，之后仍会析构资源，必须检查汇总后的输出。Release 根据 NDEBUG 关闭验证层；Release 零计数不能证明验证层通过。
+4. Debug `--smoke-test` 默认运行 180 次主循环，第 30/90 次改变窗口到 1280×720、1024×768。`--validation-test` 默认运行约 60 秒并执行同样两次自动缩放。默认值可由 CMake cache 改写；报告中注明实际值。两者不自动检查最小化、相机输入或像素正确性。
+5. 视觉检查按受影响效果选择：模型/纹理显示、UV/颜色、遮挡、远处纹理闪烁或 MSAA 边缘。相机/输入修改才检查相关旋转、WASD/QE、Shift、右键视角、R、Esc；标题修改才核对 FPS。只根据日志不能宣称画面正确。
+6. 尺寸相关修改连续缩放、最小化/恢复，观察黑屏、拉伸、附件尺寸不匹配、卡死和退出异常；改变屏幕比例后确认相机投影随之更新。
+7. 构建/资源路径检查包含干净构建、增量编译、SPIR-V/资产部署和从其他工作目录启动。新增 Shader include 要额外审查依赖规则。
+8. `--scene-test` 默认运行 180 帧，自动检查 Transform（含大幅值四元数）、资源复用和 ObjectId，并按阶段断言隐藏、恢复、材质引用、删除失效、全部扩容 ID、空场景、清空后 ID 不复用及资源数量不变。阶段状态必须依次完成第 30、45、60、75、90、91 帧的操作；提前结束会明确失败。其日志计数不能代替纹理、几何及深度遮挡的画面检查。
+
+同步修改还应通过本机 Vulkan SDK 的层配置工具显式开启 Synchronization Validation，并记录启用方法/配置和运行日志。当前源码只开启普通层和 Debug Messenger，没有显式请求这一额外验证功能；不能假定默认已经开启。无法启用时明确记录未验证项。
+
+## 怎样记录证据
+
+- 任务结果至少写明：日期、变更范围、命令与配置、GPU/工具链、退出码、warning/error 数量、观察到的画面、未执行的检查及原因。无法观察画面就写“未检查画面”，不要以程序未崩溃代替。
+- 分开记录源码核对、同步规则审查和运行测试；每项结论附范围及依据。开启验证层、普通 Validation 零日志、显式 Synchronization Validation 通过是不同事实。
+- 当时的环境、实际执行结果和遗留问题写在对应任务记录，日志或截图有存档时提供入口。方法文档不重复维护具体任务结果。
+- 历史摘要若无原始日志，应注明来源和局限；不能作为当前代码回归通过的证明。
+
+纯文档修改只检查事实、链接和格式，除非出现新的实现疑点需要验证，不要求重复完整 GPU 构建。不要为验证文档而修改渲染源码。

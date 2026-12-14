@@ -1,0 +1,56 @@
+#pragma once
+
+#include <array>
+#include <cstdint>
+#include <string_view>
+
+namespace vr::config {
+
+inline constexpr std::string_view applicationName = "@PROJECT_NAME@";
+inline constexpr uint32_t applicationVersionMajor = @PROJECT_VERSION_MAJOR@;
+inline constexpr uint32_t applicationVersionMinor = @PROJECT_VERSION_MINOR@;
+inline constexpr uint32_t applicationVersionPatch = @PROJECT_VERSION_PATCH@;
+inline constexpr uint32_t windowWidth = @VR_WINDOW_WIDTH@;
+inline constexpr uint32_t windowHeight = @VR_WINDOW_HEIGHT@;
+inline constexpr std::string_view windowTitle = "@VR_WINDOW_TITLE@";
+inline constexpr uint32_t framesInFlight = @VR_FRAMES_IN_FLIGHT@;
+
+inline constexpr std::string_view modelPath = "assets/models/@VR_MODEL_FILE@";
+inline constexpr std::string_view texturePath = "assets/textures/@VR_TEXTURE_FILE@";
+inline constexpr std::string_view demoModelPath = "assets/models/@VR_DEMO_MODEL_FILE@";
+inline constexpr std::string_view demoTexturePath = "assets/textures/@VR_DEMO_TEXTURE_FILE@";
+inline constexpr std::string_view instanceVertexPath = "shaders/@VR_INSTANCE_VERTEX_SHADER@.spv";
+inline constexpr std::string_view instanceFragmentPath = "shaders/@VR_INSTANCE_FRAGMENT_SHADER@.spv";
+inline constexpr std::string_view shadowShaderPath = "shaders/@VR_SHADOW_SHADER@.spv";
+inline constexpr std::string_view debugVertexPath = "shaders/@VR_DEBUG_VERTEX_SHADER@.spv";
+inline constexpr std::string_view debugFragmentPath = "shaders/@VR_DEBUG_FRAGMENT_SHADER@.spv";
+inline constexpr std::string_view vertexShaderPath = "shaders/@VR_VERTEX_SHADER@.spv";
+inline constexpr std::string_view fragmentShaderPath = "shaders/@VR_FRAGMENT_SHADER@.spv";
+
+inline constexpr std::array<float, 3> cameraPosition{
+    @VR_CAMERA_POSITION_X@F, @VR_CAMERA_POSITION_Y@F, @VR_CAMERA_POSITION_Z@F};
+inline constexpr float cameraYawDegrees = @VR_CAMERA_YAW_DEGREES@F;
+inline constexpr float cameraPitchDegrees = @VR_CAMERA_PITCH_DEGREES@F;
+inline constexpr float cameraMoveSpeed = @VR_CAMERA_MOVE_SPEED@F;
+inline constexpr float cameraSprintMultiplier = @VR_CAMERA_SPRINT_MULTIPLIER@F;
+inline constexpr float cameraMouseSensitivity = @VR_CAMERA_MOUSE_SENSITIVITY@F;
+inline constexpr float cameraMaxPitchDegrees = @VR_CAMERA_MAX_PITCH_DEGREES@F;
+inline constexpr float cameraFieldOfViewDegrees = @VR_CAMERA_FIELD_OF_VIEW_DEGREES@F;
+inline constexpr float cameraNearPlane = @VR_CAMERA_NEAR_PLANE@F;
+inline constexpr float cameraFarPlane = @VR_CAMERA_FAR_PLANE@F;
+inline constexpr float modelRotationDegreesPerSecond = @VR_MODEL_ROTATION_DEGREES_PER_SECOND@F;
+inline constexpr float minSampleShading = @VR_MIN_SAMPLE_SHADING@F;
+
+inline constexpr std::array<float, 4> clearColor{
+    @VR_CLEAR_COLOR_R@F, @VR_CLEAR_COLOR_G@F, @VR_CLEAR_COLOR_B@F, @VR_CLEAR_COLOR_A@F};
+inline constexpr std::array<float, 4> estateClearColor{
+    @VR_ESTATE_CLEAR_COLOR_R@F, @VR_ESTATE_CLEAR_COLOR_G@F, @VR_ESTATE_CLEAR_COLOR_B@F, 1.0F};
+inline constexpr uint32_t smokeTestFrames = @VR_SMOKE_TEST_FRAMES@;
+inline constexpr uint32_t smokeResize1Frame = @VR_SMOKE_RESIZE1_FRAME@;
+inline constexpr std::array<int, 2> smokeResize1{@VR_SMOKE_RESIZE1_WIDTH@, @VR_SMOKE_RESIZE1_HEIGHT@};
+inline constexpr uint32_t smokeResize2Frame = @VR_SMOKE_RESIZE2_FRAME@;
+inline constexpr std::array<int, 2> smokeResize2{@VR_SMOKE_RESIZE2_WIDTH@, @VR_SMOKE_RESIZE2_HEIGHT@};
+inline constexpr float validationTestSeconds = @VR_VALIDATION_TEST_SECONDS@F;
+inline constexpr float fpsUpdateSeconds = @VR_FPS_UPDATE_SECONDS@F;
+
+} // namespace vr::config
