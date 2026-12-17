@@ -4,6 +4,7 @@
 
 #include <cstdint>
 #include <string>
+#include <vector>
 
 namespace vr {
 
@@ -23,6 +24,8 @@ struct SceneObject {
     const Mesh* mesh = nullptr;
     const Material* material = nullptr;
     bool visible = true;
+    glm::mat4 importedWorld{1};
+    std::vector<const Material*> defaults{};
 };
 
 } // namespace vr

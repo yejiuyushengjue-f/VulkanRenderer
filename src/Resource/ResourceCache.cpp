@@ -54,4 +54,18 @@ const Texture& ResourceCache::loadTexture(std::string_view relativePath)
     }
 }
 
+const Mesh& ResourceCache::uploadMesh(const std::string& name, const MeshData& data)
+{
+    const auto key = std::pair{name, ObjVertexColors::Ignore};
+    if (auto it = meshes_.find(key); it != meshes_.end()) return *it->second;
+    return *meshes_.emplace(key, std::make_unique<Mesh>(*device_,data)).first->second;
+}
+
+const Texture& ResourceCache::uploadTexture(std::string key, std::span<const std::byte> data, bool srgb, Sampling s, bool raw)
+{
+    for (int value : {int(srgb), s.mag, s.min, s.u, s.v}) key += "/" + std::to_string(value);
+    if (auto it = textures_.find(key); it != textures_.end()) return *it->second;
+    auto texture = std::make_unique<Texture>(*device_,data,srgb,s,raw);
+    return *textures_.emplace(key,std::move(texture)).first->second;
+}
 } // namespace vr

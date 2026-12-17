@@ -84,6 +84,15 @@ void Buffer::copyTo(Buffer& destination, vk::DeviceSize byteCount) const
     device_->immediateSubmit([&](vk::raii::CommandBuffer& commandBuffer) {
         const vk::BufferCopy region{.size = byteCount};
         commandBuffer.copyBuffer(handle(), destination.handle(), region);
+        // Publish the copied range to vertex and index fetches in subsequent draws.
+        const vk::BufferMemoryBarrier2 ready{
+            .srcStageMask = vk::PipelineStageFlagBits2::eTransfer,
+            .srcAccessMask = vk::AccessFlagBits2::eTransferWrite,
+            .dstStageMask = vk::PipelineStageFlagBits2::eVertexInput,
+            .dstAccessMask = vk::AccessFlagBits2::eVertexAttributeRead | vk::AccessFlagBits2::eIndexRead,
+            .srcQueueFamilyIndex = VK_QUEUE_FAMILY_IGNORED, .dstQueueFamilyIndex = VK_QUEUE_FAMILY_IGNORED,
+            .buffer = destination.handle(), .offset = 0, .size = byteCount};
+        commandBuffer.pipelineBarrier2(vk::DependencyInfo{.bufferMemoryBarrierCount=1, .pBufferMemoryBarriers=&ready});
     });
 }
 

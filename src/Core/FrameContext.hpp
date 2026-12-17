@@ -22,7 +22,8 @@ struct DebugSettings {
     float direct = 0.70F;
 };
 inline constexpr const char* viewNames[] = {"Final", "Albedo", "World Normal", "UV", "N.L",
-                                           "Shadow Map", "Shadow Visibility", "Light Space UV", "Light Space Depth"};
+                                           "Shadow Map", "Shadow Visibility", "Light Space UV", "Light Space Depth",
+                                           "Normal Map", "Metallic", "Roughness", "AO", "Emissive", "UV1", "Alpha"};
 
 struct CameraUniform {
     alignas(16) glm::mat4 view{1.0F};

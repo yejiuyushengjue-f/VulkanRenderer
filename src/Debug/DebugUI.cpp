@@ -157,8 +157,10 @@ void DebugUI::update(float dt, DebugStats s, Camera& camera, glm::vec3& sun,
         }
         ImGui::End();
     }
+    // A combo can own the interaction without requesting keyboard navigation.
+    const bool popup = ImGui::IsPopupOpen(nullptr, ImGuiPopupFlags_AnyPopup);
     ImGui::Render();
-    window_->captureInput(visible_ && ImGui::GetIO().WantCaptureKeyboard,
+    window_->captureInput(visible_ && (popup || ImGui::GetIO().WantCaptureKeyboard),
                           visible_ && ImGui::GetIO().WantCaptureMouse);
 }
 }

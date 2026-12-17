@@ -5,7 +5,7 @@
 
 #include <cstddef>
 #include <memory>
-#include <unordered_map>
+#include <vector>
 
 namespace vr {
 
@@ -22,12 +22,13 @@ public:
     MaterialLibrary& operator=(const MaterialLibrary&) = delete;
 
     [[nodiscard]] const Material& getOrCreate(const Texture& texture);
+    const Material& getOrCreate(const MaterialDescription&);
     [[nodiscard]] size_t size() const noexcept { return materials_.size(); }
 
 private:
     VulkanDevice* device_;
     vk::DescriptorSetLayout materialLayout_;
-    std::unordered_map<const Texture*, std::unique_ptr<Material>> materials_;
+    std::vector<std::unique_ptr<Material>> materials_;
 };
 
 } // namespace vr

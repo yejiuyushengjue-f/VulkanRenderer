@@ -1,4 +1,6 @@
 #include "Application.hpp"
+#include "Core/RuntimePaths.hpp"
+#include <algorithm>
 
 #include "RendererConfig.hpp"
 #include "Render/Material.hpp"
@@ -14,6 +16,7 @@
 #include <iomanip>
 #include <iostream>
 #include <iterator>
+#include <limits>
 #include <sstream>
 #include <stdexcept>
 #include <string_view>
@@ -28,7 +31,7 @@ constexpr int frameTimePrecision = 2;
 
 } // namespace
 
-Application::Application(ScenePreset preset)
+Application::Application(ScenePreset preset, const std::filesystem::path& file)
     : window_(config::windowWidth, config::windowHeight, config::windowTitle.data()),
       context_(window_),
       device_(context_),
@@ -38,13 +41,68 @@ Application::Application(ScenePreset preset)
       resources_(device_),
       materials_(device_, renderer_.materialDescriptorSetLayout())
 {
-    if (preset == ScenePreset::Estate) {
+    if (preset == ScenePreset::Gltf) {
+        initializeGltf(file);
+    } else if (preset == ScenePreset::Estate) {
         initializeEstateScene();
     } else if (preset == ScenePreset::Demo) {
         initializeDemoScene();
     }
     std::cout << "GPU: " << device_.properties().deviceName << " | MSAA: "
               << static_cast<uint32_t>(device_.msaaSamples()) << "x\n";
+}
+
+void Application::initializeGltf(const std::filesystem::path& file)
+{
+    const auto path = std::filesystem::canonical(std::filesystem::exists(file) ? file : runtimeFile(file.string()));
+    const auto prefix = path.generic_string() + "#";
+    auto asset = loadGltf(path);
+    std::vector<const Material*> materials;
+    for (const auto& source : asset.materials) {
+        MaterialDescription d{source.params, {}};
+        for (size_t i=0; i<SlotCount; ++i) {
+            bool srgb = i == BaseColor || i == Emissive;
+            if (const auto& t = source.textures[i]) {
+                d.textures[i] = &resources_.uploadTexture(prefix + std::to_string(t->image),
+                    asset.images.at(t->image), srgb, t->sampling);
+            } else {
+                const std::array<uint8_t,4> white{255,255,255,255}, flat{128,128,255,255};
+                d.textures[i] = &resources_.uploadTexture(i==Normal ? "flat" : "white",
+                    std::as_bytes(std::span(i==Normal ? flat : white)), srgb, {}, true);
+                if (i==Normal) d.normalScale=0;
+            }
+        }
+        materials.push_back(&materials_.getOrCreate(d));
+    }
+    glm::vec3 low(std::numeric_limits<float>::max()), high(-low);
+    size_t draws=0, triangles=0;
+    for (const auto& node : asset.nodes) {
+        if (!node.mesh) continue;
+        const Mesh& mesh = resources_.uploadMesh(prefix + std::to_string(*node.mesh), asset.meshes.at(*node.mesh));
+        std::vector<const Material*> defaults;
+        for (const auto& part : mesh.primitives()) {
+            defaults.push_back(materials.at(part.material));
+            for (unsigned k=0; k<8; ++k) {
+                auto corner = glm::mix(part.low,part.high,glm::bvec3(k&1,k&2,k&4));
+                glm::vec3 world(node.world * glm::vec4(corner,1));
+                low = glm::min(low,world);
+                high = glm::max(high,world);
+            }
+            ++draws;
+            triangles += part.count/3;
+        }
+        scene_.addImported(mesh,std::move(defaults),node.world,node.name);
+    }
+    auto center = (low+high)*0.5f;
+    float radius = glm::length(high-low)*0.5f;
+    require(draws && radius > 0 && std::isfinite(radius), "Empty or invalid glTF scene");
+    camera_.fit(center,radius);
+    renderer_.fitLight(center,radius);
+    std::cout << "glTF " << path << " nodes=" << asset.nodes.size() << " objects=" << scene_.objectCount()
+              << " meshes=" << resources_.meshCount() << " primitives=" << draws << " triangles=" << triangles
+              << " materials=" << materials_.size() << " textures=" << resources_.textureCount()
+              << " generated normal/tangent primitives=" << asset.generatedNormals << "/" << asset.generatedTangents << '\n';
+    importedNodes_ = std::move(asset.nodes);
 }
 
 Application::~Application() noexcept
@@ -328,7 +386,7 @@ void Application::applySceneTestStep(uint32_t frameNumber)
 }
 
 void Application::run(uint32_t maximumFrames, bool resizeSmokeTest, float maximumSeconds, bool sceneTest, bool sunTest,
-                      bool shadowTest, bool debugTest)
+                      bool shadowTest, bool debugTest, bool materialTest)
 {
     using clock = std::chrono::steady_clock;
     auto previous = clock::now();
@@ -361,6 +419,10 @@ void Application::run(uint32_t maximumFrames, bool resizeSmokeTest, float maximu
         const float deltaSeconds = std::chrono::duration<float>(now - previous).count();
         previous = now;
         elapsedSeconds += deltaSeconds;
+        if (materialTest) {
+            settings.view = totalFrames / 10;
+            if (totalFrames % 10 == 0) std::cout << "Material view: " << viewNames[settings.view] << '\n';
+        }
         if (debugTest) {
             settings.view = (totalFrames / 20) % 9;
             // Compare hard, wide PCF and high bias after the nine baseline views.
@@ -398,7 +460,7 @@ void Application::run(uint32_t maximumFrames, bool resizeSmokeTest, float maximu
                 std::cout << "Sun test: loop=" << totalFrames + 1 << " direction="
                           << toSun.x << ',' << toSun.y << ',' << toSun.z << '\n';
             }
-        } else if (!debugTest) {
+        } else if (!debugTest && !materialTest) {
             camera_.update(window_, deltaSeconds);
             if (window_.keyDown(GLFW_KEY_1)) toSun = frontSun;
             if (window_.keyDown(GLFW_KEY_2)) toSun = sideSun;
@@ -423,6 +485,12 @@ void Application::run(uint32_t maximumFrames, bool resizeSmokeTest, float maximu
             scene_.setTransform(animatedObject_, transform);
         }
         scene_.collectRenderObjects(renderObjects_);
+        auto transparent = std::stable_partition(renderObjects_.begin(), renderObjects_.end(),
+            [](const RenderObject& o){ return o.material->description().alphaMode != AlphaMode::Blend; });
+        const auto forward = camera_.forward();
+        std::stable_sort(transparent, renderObjects_.end(), [forward](const RenderObject& a, const RenderObject& b) {
+            return glm::dot(a.center, forward) > glm::dot(b.center, forward);
+        });
         counts = renderer_.drawFrame(camera_, toSun, mode, renderObjects_);
 
         ++totalFrames;
@@ -456,6 +524,7 @@ void Application::run(uint32_t maximumFrames, bool resizeSmokeTest, float maximu
         }
     }
     device_.waitIdle();
+    if (materialTest && totalFrames != 160) throw std::runtime_error("Incomplete material test");
     if (debugTest && totalFrames != 200) throw std::runtime_error("Incomplete debug view test");
     if (shadowTest && totalFrames != 200) {
         throw std::runtime_error("Shadow test stopped before both views completed");

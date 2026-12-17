@@ -11,6 +11,15 @@
 
 namespace vr {
 
+void Camera::fit(glm::vec3 center, float radius)
+{
+    const float distance = 1.1f * radius / std::sin(glm::radians(config::cameraFieldOfViewDegrees * 0.5f));
+    near_ = radius * 0.005f;
+    far_ = distance + radius * 50;
+    moveSpeed_ = radius;
+    setHome(center + glm::normalize(glm::vec3(0.15f,-1,0.15f))*distance,center);
+}
+
 void Camera::setHome(const glm::vec3& position, const glm::vec3& target)
 {
     const glm::vec3 offset = target - position;
@@ -47,6 +56,10 @@ void Camera::update(Window& window, float deltaSeconds)
     if (window.keyDown(GLFW_KEY_Q)) position_.z -= speed;
 
     const glm::dvec2 mouseDelta = window.consumeMouseDelta();
+    // Fine keyboard inspection also works without capturing the pointer.
+    const float turn = 60.0F * deltaSeconds;
+    yawDegrees_ += turn * (window.keyDown(GLFW_KEY_J) - window.keyDown(GLFW_KEY_L));
+    pitchDegrees_ += turn * (window.keyDown(GLFW_KEY_I) - window.keyDown(GLFW_KEY_K));
     yawDegrees_ += static_cast<float>(mouseDelta.x) * mouseSensitivity_;
     pitchDegrees_ -= static_cast<float>(mouseDelta.y) * mouseSensitivity_;
     pitchDegrees_ = std::clamp(
@@ -63,8 +76,7 @@ glm::mat4 Camera::projectionMatrix(float aspectRatio) const
     glm::mat4 projection = glm::perspective(
         glm::radians(config::cameraFieldOfViewDegrees),
         aspectRatio,
-        config::cameraNearPlane,
-        config::cameraFarPlane);
+        near_, far_);
     projection[1][1] *= -1.0F;
     return projection;
 }

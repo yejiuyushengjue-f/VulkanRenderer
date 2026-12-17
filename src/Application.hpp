@@ -6,6 +6,7 @@
 #include "Render/MaterialLibrary.hpp"
 #include "Render/Renderer.hpp"
 #include "Resource/ResourceCache.hpp"
+#include "Resource/GltfLoader.hpp"
 #include "Scene/Camera.hpp"
 #include "Scene/RenderObject.hpp"
 #include "Scene/Scene.hpp"
@@ -16,17 +17,19 @@
 
 namespace vr {
 
-enum class ScenePreset { Estate, Demo, Instances };
+enum class ScenePreset { Estate, Demo, Instances, Gltf };
 
 class Application {
 public:
-    explicit Application(ScenePreset preset);
+    explicit Application(ScenePreset preset, const std::filesystem::path& file = {});
     ~Application() noexcept;
     void runInstanceTest(uint32_t count, const std::filesystem::path& benchmarkOutput = {});
     void run(uint32_t maximumFrames = 0, bool resizeSmokeTest = false,
-             float maximumSeconds = 0.0F, bool sceneTest = false, bool sunTest = false, bool shadowTest = false, bool debugTest = false);
+             float maximumSeconds = 0.0F, bool sceneTest = false, bool sunTest = false, bool shadowTest = false, bool debugTest = false,
+             bool materialTest = false);
 
 private:
+    void initializeGltf(const std::filesystem::path&);
     void initializeEstateScene();
     void initializeDemoScene();
     void runSceneChecks();
@@ -44,6 +47,7 @@ private:
     MaterialLibrary materials_;
     Camera camera_;
     Scene scene_;
+    std::vector<ImportedNode> importedNodes_;
     std::vector<RenderObject> renderObjects_;
     ObjectId animatedObject_{};
     ObjectId secondaryObject_{};

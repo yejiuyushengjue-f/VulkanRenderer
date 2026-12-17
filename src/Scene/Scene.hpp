@@ -22,6 +22,7 @@ public:
     ObjectId addObject(const Mesh& mesh, const Material& material, const Transform& transform,
                        std::string name);
     [[nodiscard]] const SceneObject* findObject(ObjectId id) const noexcept;
+    ObjectId addImported(const Mesh&, std::vector<const Material*>, glm::mat4, std::string);
     void setTransform(ObjectId id, const Transform& transform);
     void setVisible(ObjectId id, bool visible);
     void setMaterial(ObjectId id, const Material& material);

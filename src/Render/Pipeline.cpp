@@ -48,16 +48,14 @@ void Pipeline::createDescriptorLayouts()
         .bindingCount = static_cast<uint32_t>(bindings.size()),
         .pBindings = bindings.data(),
     });
-    const vk::DescriptorSetLayoutBinding materialBinding{
-        .binding = 0,
-        .descriptorType = vk::DescriptorType::eCombinedImageSampler,
-        .descriptorCount = 1,
-        .stageFlags = vk::ShaderStageFlagBits::eFragment,
-    };
+    std::array<vk::DescriptorSetLayoutBinding, 6> materialBindings{};
+    for (uint32_t i = 0; i < materialBindings.size(); ++i) {
+        materialBindings[i] = vk::DescriptorSetLayoutBinding{
+            .binding=i, .descriptorType=i == 5 ? vk::DescriptorType::eUniformBuffer : vk::DescriptorType::eCombinedImageSampler,
+            .descriptorCount=1, .stageFlags=vk::ShaderStageFlagBits::eFragment};
+    }
     materialDescriptorSetLayout_ = vk::raii::DescriptorSetLayout(device_->logical(), {
-        .bindingCount = 1,
-        .pBindings = &materialBinding,
-    });
+        .bindingCount = uint32_t(materialBindings.size()), .pBindings = materialBindings.data()});
     const std::array rawLayouts{*frameDescriptorSetLayout_, *materialDescriptorSetLayout_};
     const vk::PushConstantRange pushRange{
         .stageFlags = vk::ShaderStageFlagBits::eVertex,
@@ -75,6 +73,7 @@ void Pipeline::createDescriptorLayouts()
 void Pipeline::recreate(vk::Format colorFormat, vk::Format depthFormat, vk::SampleCountFlagBits samples)
 {
     pipeline_ = createPipeline(Kind::Main, colorFormat, depthFormat, samples);
+    if (!instanceInput_) blend_ = createPipeline(Kind::Blend, colorFormat, depthFormat, samples);
     debug_ = createPipeline(Kind::Debug, colorFormat, depthFormat, samples);
 }
 
@@ -87,8 +86,8 @@ vk::raii::Pipeline Pipeline::createPipeline(Kind kind, vk::Format colorFormat, v
     const vk::raii::ShaderModule vertexModule(device_->logical(), {
         .codeSize = vertexCode.size() * sizeof(uint32_t), .pCode = vertexCode.data()});
     vk::raii::ShaderModule fragmentModule = nullptr;
-    if (!shadow) {
-        const auto code = readSpirv(debug ? runtimeFile(config::debugFragmentPath) : fragmentShader_);
+    {
+        const auto code = readSpirv(shadow ? runtimeFile(config::shadowFragmentPath) : debug ? runtimeFile(config::debugFragmentPath) : fragmentShader_);
         fragmentModule = vk::raii::ShaderModule(device_->logical(), {
             .codeSize = code.size() * sizeof(uint32_t), .pCode = code.data()});
     }
@@ -107,16 +106,19 @@ vk::raii::Pipeline Pipeline::createPipeline(Kind kind, vk::Format colorFormat, v
     constexpr auto meshAttributes = Vertex::attributeDescriptions();
     std::array<vk::VertexInputAttributeDescription, meshAttributes.size() + 4> attributes{};
     std::copy(meshAttributes.begin(), meshAttributes.end(), attributes.begin());
-    for (uint32_t column = 0; column < 4; ++column) {
-        attributes[meshAttributes.size() + column] = vk::VertexInputAttributeDescription{
-            .location = 4 + column, .binding = 1, .format = vk::Format::eR32G32B32A32Sfloat,
-            .offset = column * static_cast<uint32_t>(sizeof(glm::vec4))};
+    if (shadow) attributes[3] = meshAttributes[5]; // Position, RGBA, UV0, UV1.
+    if (instances) {
+        for (uint32_t column = 0; column < 4; ++column) {
+            attributes[4 + column] = vk::VertexInputAttributeDescription{
+                .location = 4 + column, .binding = 1, .format = vk::Format::eR32G32B32A32Sfloat,
+                .offset = column * static_cast<uint32_t>(sizeof(glm::vec4))};
+        }
     }
     const vk::PipelineVertexInputStateCreateInfo vertexInput{
         .vertexBindingDescriptionCount = debug ? 0U : instances ? 2U : 1U,
         .pVertexBindingDescriptions = bindings.data(),
-        .vertexAttributeDescriptionCount = debug ? 0U : shadow ? 1U :
-            static_cast<uint32_t>(instances ? attributes.size() : meshAttributes.size()),
+        .vertexAttributeDescriptionCount = debug ? 0U : shadow ? 4U :
+            static_cast<uint32_t>(instances ? 8 : meshAttributes.size()),
         .pVertexAttributeDescriptions = attributes.data(),
     };
     const vk::PipelineInputAssemblyStateCreateInfo inputAssembly{.topology = vk::PrimitiveTopology::eTriangleList};
@@ -139,13 +141,19 @@ vk::raii::Pipeline Pipeline::createPipeline(Kind kind, vk::Format colorFormat, v
     };
     const vk::PipelineDepthStencilStateCreateInfo depthStencil{
         .depthTestEnable = !debug,
-        .depthWriteEnable = !debug,
+        .depthWriteEnable = !debug && kind != Kind::Blend,
         .depthCompareOp = vk::CompareOp::eLess,
         .depthBoundsTestEnable = vk::False,
         .stencilTestEnable = vk::False,
     };
     const vk::PipelineColorBlendAttachmentState blendAttachment{
-        .blendEnable = vk::False,
+        .blendEnable = kind == Kind::Blend,
+        .srcColorBlendFactor = vk::BlendFactor::eSrcAlpha,
+        .dstColorBlendFactor = vk::BlendFactor::eOneMinusSrcAlpha,
+        .colorBlendOp = vk::BlendOp::eAdd,
+        .srcAlphaBlendFactor = vk::BlendFactor::eOne,
+        .dstAlphaBlendFactor = vk::BlendFactor::eOneMinusSrcAlpha,
+        .alphaBlendOp = vk::BlendOp::eAdd,
         .colorWriteMask = vk::ColorComponentFlagBits::eR | vk::ColorComponentFlagBits::eG |
                           vk::ColorComponentFlagBits::eB | vk::ColorComponentFlagBits::eA,
     };
@@ -154,14 +162,15 @@ vk::raii::Pipeline Pipeline::createPipeline(Kind kind, vk::Format colorFormat, v
         .attachmentCount = shadow ? 0U : 1U,
         .pAttachments = &blendAttachment,
     };
-    constexpr std::array dynamicStates{vk::DynamicState::eViewport, vk::DynamicState::eScissor};
+    constexpr std::array dynamicStates{vk::DynamicState::eViewport, vk::DynamicState::eScissor,
+        vk::DynamicState::eCullMode, vk::DynamicState::eFrontFace};
     const vk::PipelineDynamicStateCreateInfo dynamicState{
-        .dynamicStateCount = static_cast<uint32_t>(dynamicStates.size()),
+        .dynamicStateCount = debug || instances ? 2u : static_cast<uint32_t>(dynamicStates.size()),
         .pDynamicStates = dynamicStates.data(),
     };
     vk::StructureChain<vk::GraphicsPipelineCreateInfo, vk::PipelineRenderingCreateInfo> chain{
         {
-            .stageCount = shadow ? 1U : static_cast<uint32_t>(stages.size()),
+            .stageCount = static_cast<uint32_t>(stages.size()),
             .pStages = stages.data(),
             .pVertexInputState = &vertexInput,
             .pInputAssemblyState = &inputAssembly,

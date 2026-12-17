@@ -26,6 +26,8 @@ public:
     [[nodiscard]] const Mesh& loadMesh(std::string_view relativePath,
                                       ObjVertexColors colors = ObjVertexColors::Ignore);
     [[nodiscard]] const Texture& loadTexture(std::string_view relativePath);
+    const Mesh& uploadMesh(const std::string& key, const MeshData&);
+    const Texture& uploadTexture(std::string source, std::span<const std::byte>, bool srgb, Sampling, bool raw=false);
     [[nodiscard]] size_t meshCount() const noexcept { return meshes_.size(); }
     [[nodiscard]] size_t textureCount() const noexcept { return textures_.size(); }
 

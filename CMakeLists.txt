@@ -16,6 +16,7 @@ set(VR_DEMO_MODEL_FILE "demo_quad.obj" CACHE STRING "Demo model filename under a
 set(VR_DEMO_TEXTURE_FILE "demo_checker.ppm" CACHE STRING "Demo texture filename under assets/textures")
 set(VR_INSTANCE_VERTEX_SHADER "instance_mesh.vert" CACHE STRING "Instance test vertex shader")
 set(VR_INSTANCE_FRAGMENT_SHADER "instance_mesh.frag" CACHE STRING "Instance test fragment shader")
+set(VR_SHADOW_FRAGMENT_SHADER "shadow.frag" CACHE STRING "Light depth mask shader")
 set(VR_SHADOW_SHADER "shadow.vert" CACHE STRING "Light depth vertex shader")
 set(VR_DEBUG_VERTEX_SHADER "depth_debug.vert" CACHE STRING "Depth preview vertex shader")
 set(VR_DEBUG_FRAGMENT_SHADER "depth_debug.frag" CACHE STRING "Depth preview fragment shader")
@@ -93,6 +94,23 @@ target_include_directories(VulkanRendererGlm SYSTEM INTERFACE
     "${CMAKE_CURRENT_SOURCE_DIR}/deps/glm"
 )
 
+# Pinned sources keep fastgltf's configure step offline.
+foreach(lib simdjson simdutf)
+    add_library(${lib} STATIC deps/${lib}/${lib}.cpp)
+    add_library(${lib}::${lib} ALIAS ${lib})
+    target_compile_features(${lib} PUBLIC cxx_std_17)
+    target_include_directories(${lib} SYSTEM PUBLIC deps/${lib})
+endforeach()
+if(MINGW)
+    # Avoid wide-vector ABI faults in unoptimized MinGW builds.
+    target_compile_definitions(simdjson PUBLIC SIMDJSON_IMPLEMENTATION_ICELAKE=0 SIMDJSON_IMPLEMENTATION_HASWELL=0)
+    target_compile_definitions(simdutf PUBLIC SIMDUTF_IMPLEMENTATION_ICELAKE=0 SIMDUTF_IMPLEMENTATION_HASWELL=0)
+endif()
+set(FASTGLTF_ENABLE_INSTALL OFF CACHE BOOL "" FORCE)
+add_subdirectory(deps/fastgltf)
+add_library(mikktspace STATIC deps/mikktspace/mikktspace.c)
+target_include_directories(mikktspace SYSTEM PUBLIC deps/mikktspace)
+
 set(RENDERER_SOURCES
     src/main.cpp
     src/Application.cpp
@@ -108,6 +126,7 @@ set(RENDERER_SOURCES
     src/Resource/ImageView.cpp
     src/Resource/Texture.cpp
     src/Resource/Mesh.cpp
+    src/Resource/GltfLoader.cpp
     src/Resource/ResourceCache.cpp
     src/Render/Pipeline.cpp
     src/Render/Material.cpp
@@ -154,7 +173,7 @@ target_include_directories(VulkanRenderer SYSTEM PRIVATE
     "${CMAKE_CURRENT_SOURCE_DIR}/deps/stb"
     "${CMAKE_CURRENT_SOURCE_DIR}/deps/tinyobjloader"
 )
-target_link_libraries(VulkanRenderer PRIVATE Vulkan::Vulkan glfw glm::glm)
+target_link_libraries(VulkanRenderer PRIVATE Vulkan::Vulkan glfw glm::glm fastgltf::fastgltf mikktspace)
 if(MINGW AND CMAKE_CXX_COMPILER_ID STREQUAL "GNU")
     # Keep GCC runtimes independent of other toolchains on the desktop PATH.
     target_link_options(VulkanRenderer PRIVATE -static)
@@ -168,24 +187,31 @@ set(SHADER_OUTPUT_DIR "${CMAKE_CURRENT_BINARY_DIR}/generated-shaders")
 set(VERTEX_SHADER_OUTPUT "${SHADER_OUTPUT_DIR}/${VR_VERTEX_SHADER}.spv")
 set(FRAGMENT_SHADER_OUTPUT "${SHADER_OUTPUT_DIR}/${VR_FRAGMENT_SHADER}.spv")
 set(SHADER_OUTPUTS "${VERTEX_SHADER_OUTPUT}" "${FRAGMENT_SHADER_OUTPUT}")
-foreach(STAGE SHADOW DEBUG_VERTEX DEBUG_FRAGMENT INSTANCE_VERTEX INSTANCE_FRAGMENT)
+foreach(STAGE SHADOW SHADOW_FRAGMENT DEBUG_VERTEX DEBUG_FRAGMENT INSTANCE_VERTEX INSTANCE_FRAGMENT)
     set(${STAGE}_SHADER_SOURCE "${CMAKE_CURRENT_SOURCE_DIR}/shaders/${VR_${STAGE}_SHADER}")
     set(${STAGE}_SHADER_OUTPUT "${SHADER_OUTPUT_DIR}/${VR_${STAGE}_SHADER}.spv")
     list(APPEND SHADER_OUTPUTS "${${STAGE}_SHADER_OUTPUT}")
 endforeach()
-foreach(STAGE VERTEX FRAGMENT SHADOW DEBUG_VERTEX DEBUG_FRAGMENT INSTANCE_VERTEX INSTANCE_FRAGMENT)
+foreach(STAGE VERTEX FRAGMENT SHADOW SHADOW_FRAGMENT DEBUG_VERTEX DEBUG_FRAGMENT INSTANCE_VERTEX INSTANCE_FRAGMENT)
+    set(SHADER_INCLUDES "")
+    if(STAGE STREQUAL "FRAGMENT" OR STAGE STREQUAL "SHADOW_FRAGMENT")
+        set(SHADER_INCLUDES "${CMAKE_CURRENT_SOURCE_DIR}/shaders/material.glsl")
+    endif()
     add_custom_command(
         OUTPUT "${${STAGE}_SHADER_OUTPUT}"
         COMMAND "${CMAKE_COMMAND}" -E make_directory "${SHADER_OUTPUT_DIR}"
-        COMMAND Vulkan::glslc --target-env=vulkan1.3 -O
+        # Use OpKill for discard without requiring shaderDemoteToHelperInvocation.
+        COMMAND Vulkan::glslc --target-env=vulkan1.3 --target-spv=spv1.5 -O
             "${${STAGE}_SHADER_SOURCE}" -o "${${STAGE}_SHADER_OUTPUT}"
-        DEPENDS "${${STAGE}_SHADER_SOURCE}"
+        DEPENDS "${${STAGE}_SHADER_SOURCE}" ${SHADER_INCLUDES}
         COMMENT "Compiling GLSL shader ${${STAGE}_SHADER_SOURCE}"
         VERBATIM
     )
 endforeach()
 
 add_custom_target(VulkanRendererRuntime ALL
+    COMMAND "${CMAKE_COMMAND}" -E copy_directory_if_different
+        "${CMAKE_CURRENT_SOURCE_DIR}/assets/gltf" "$<TARGET_FILE_DIR:VulkanRenderer>/assets/gltf"
     COMMAND "${CMAKE_COMMAND}" -E make_directory
         "$<TARGET_FILE_DIR:VulkanRenderer>/assets/models"
         "$<TARGET_FILE_DIR:VulkanRenderer>/assets/textures"

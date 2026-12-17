@@ -8,10 +8,25 @@
 
 namespace vr {
 
-Material::Material(VulkanDevice& device, vk::DescriptorSetLayout materialLayout, const Texture& texture)
+Material::Material(VulkanDevice& device, vk::DescriptorSetLayout materialLayout, const MaterialDescription& d)
+    : description_(d)
 {
+    struct alignas(16) Uniform {
+        glm::vec4 base, emissionMetal, factors;
+        glm::uvec4 uv, flags;
+    };
+    static_assert(sizeof(Uniform) == 80 && offsetof(Uniform, flags) == 64);
+    const Uniform params{d.baseColorFactor, {d.emissiveFactor, d.metallicFactor},
+        {d.roughnessFactor, d.normalScale, d.occlusionStrength, d.alphaCutoff},
+        {d.uv[0], d.uv[1], d.uv[2], d.uv[3]},
+        {d.uv[4], uint32_t(d.alphaMode), d.doubleSided, d.pbr}};
+    MemoryAllocator allocator(device);
+    parameters_ = Buffer(device, allocator, sizeof(params), vk::BufferUsageFlagBits::eUniformBuffer,
+        vk::MemoryPropertyFlagBits::eHostVisible | vk::MemoryPropertyFlagBits::eHostCoherent);
+    parameters_.write(&params, sizeof(params));
     const std::array poolSizes{
-        vk::DescriptorPoolSize{vk::DescriptorType::eCombinedImageSampler, 1},
+        vk::DescriptorPoolSize{vk::DescriptorType::eCombinedImageSampler, SlotCount},
+        vk::DescriptorPoolSize{vk::DescriptorType::eUniformBuffer, 1},
     };
     descriptorPool_ = vk::raii::DescriptorPool(device.logical(), {
         .flags = vk::DescriptorPoolCreateFlagBits::eFreeDescriptorSet,
@@ -26,17 +41,17 @@ Material::Material(VulkanDevice& device, vk::DescriptorSetLayout materialLayout,
     });
     descriptorSet_ = std::move(sets.front());
 
-    const vk::DescriptorImageInfo imageInfo{
-        .sampler = texture.sampler(),
-        .imageView = texture.imageView(),
-        .imageLayout = vk::ImageLayout::eShaderReadOnlyOptimal,
-    };
-    const std::array writes{
-        vk::WriteDescriptorSet{
-            .dstSet = *descriptorSet_, .dstBinding = 0, .dstArrayElement = 0,
-            .descriptorCount = 1, .descriptorType = vk::DescriptorType::eCombinedImageSampler,
-            .pImageInfo = &imageInfo},
-    };
+    std::array<vk::DescriptorImageInfo, SlotCount> images{};
+    std::array<vk::WriteDescriptorSet, SlotCount + 1> writes{};
+    for (uint32_t i = 0; i < SlotCount; ++i) {
+        auto& texture = *d.textures[i];
+        images[i] = {texture.sampler(), texture.imageView(), vk::ImageLayout::eShaderReadOnlyOptimal};
+        writes[i] = vk::WriteDescriptorSet{.dstSet=*descriptorSet_, .dstBinding=i, .descriptorCount=1,
+            .descriptorType=vk::DescriptorType::eCombinedImageSampler, .pImageInfo=&images[i]};
+    }
+    const vk::DescriptorBufferInfo info{parameters_.handle(), 0, sizeof(params)};
+    writes.back() = vk::WriteDescriptorSet{.dstSet=*descriptorSet_, .dstBinding=SlotCount, .descriptorCount=1,
+        .descriptorType=vk::DescriptorType::eUniformBuffer, .pBufferInfo=&info};
     device.logical().updateDescriptorSets(writes, {});
 }
 

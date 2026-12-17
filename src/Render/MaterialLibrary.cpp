@@ -9,13 +9,16 @@ MaterialLibrary::~MaterialLibrary() = default;
 
 const Material& MaterialLibrary::getOrCreate(const Texture& texture)
 {
-    if (const auto entry = materials_.find(&texture); entry != materials_.end()) {
-        return *entry->second;
-    }
-    auto material = std::make_unique<Material>(*device_, materialLayout_, texture);
-    const Material& result = *material;
-    materials_.emplace(&texture, std::move(material));
-    return result;
+    MaterialDescription d;
+    d.textures.fill(&texture); // Legacy paths only sample binding zero.
+    return getOrCreate(d);
 }
 
+const Material& MaterialLibrary::getOrCreate(const MaterialDescription& d)
+{
+    for (const auto& material : materials_)
+        if (material->description() == d) return *material;
+    materials_.push_back(std::make_unique<Material>(*device_, materialLayout_, d));
+    return *materials_.back();
+}
 } // namespace vr

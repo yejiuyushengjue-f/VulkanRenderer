@@ -30,11 +30,12 @@ public:
     [[nodiscard]] vk::DescriptorSetLayout materialDescriptorSetLayout() const noexcept { return *materialDescriptorSetLayout_; }
 
     [[nodiscard]] vk::Pipeline shadow() const noexcept { return *shadow_; }
+    vk::Pipeline blend() const { return *blend_; }
     [[nodiscard]] vk::Pipeline debug() const noexcept { return *debug_; }
     static constexpr vk::Format shadowFormat = vk::Format::eD32Sfloat;
 
 private:
-    enum class Kind { Main, Shadow, Debug };
+    enum class Kind { Main, Blend, Shadow, Debug };
     void createDescriptorLayouts();
     vk::raii::Pipeline createPipeline(Kind kind, vk::Format colorFormat, vk::Format depthFormat, vk::SampleCountFlagBits samples);
     [[nodiscard]] static std::vector<uint32_t> readSpirv(const std::filesystem::path& path);
@@ -48,6 +49,7 @@ private:
     vk::raii::PipelineLayout layout_ = nullptr;
     vk::raii::Pipeline pipeline_ = nullptr;
     vk::raii::Pipeline shadow_ = nullptr;
+    vk::raii::Pipeline blend_ = nullptr;
     vk::raii::Pipeline debug_ = nullptr;
 };
 

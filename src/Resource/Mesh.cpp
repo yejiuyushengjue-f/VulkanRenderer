@@ -20,9 +20,9 @@
 size_t std::hash<vr::Vertex>::operator()(const vr::Vertex& vertex) const noexcept
 {
     const size_t p = std::hash<glm::vec3>{}(vertex.position);
-    const size_t c = std::hash<glm::vec3>{}(vertex.color);
+    const size_t c = std::hash<glm::vec4>{}(vertex.color);
     const size_t uv = std::hash<glm::vec2>{}(vertex.textureCoordinate);
-    return ((p ^ (c << 1U)) >> 1U) ^ (uv << 1U) ^ (std::hash<glm::vec3>{}(vertex.normal) << 2U);
+    return ((p ^ (c << 1U)) >> 1U) ^ (uv << 1U) ^ (std::hash<glm::vec3>{}(vertex.normal) << 2U) ^ std::hash<glm::vec4>{}(vertex.tangent) ^ std::hash<glm::vec2>{}(vertex.uv1);
 }
 
 namespace vr {
@@ -83,9 +83,9 @@ Mesh::Mesh(VulkanDevice& device, const std::filesystem::path& path, ObjVertexCol
             }
             const Vertex vertex{
                 .position = {attributes.vertices[positionOffset], attributes.vertices[positionOffset + 1], attributes.vertices[positionOffset + 2]},
-                .color = readColors ? glm::vec3{attributes.colors[positionOffset],
-                    attributes.colors[positionOffset + 1], attributes.colors[positionOffset + 2]}
-                    : glm::vec3{1.0F},
+                .color = readColors ? glm::vec4{attributes.colors[positionOffset],
+                    attributes.colors[positionOffset + 1], attributes.colors[positionOffset + 2], 1.0f}
+                    : glm::vec4{1.0F},
                 .textureCoordinate = {attributes.texcoords[uvOffset], 1.0F - attributes.texcoords[uvOffset + 1]},
                 .normal = normal,
             };
@@ -100,6 +100,18 @@ Mesh::Mesh(VulkanDevice& device, const std::filesystem::path& path, ObjVertexCol
         }
     }
     require(!vertices.empty() && !indices.empty(), "OBJ model contains no triangles");
+    upload(device, vertices, indices);
+    primitives_.push_back({0, indexCount_});
+}
+
+Mesh::Mesh(VulkanDevice& device, const MeshData& data)
+    : primitives_(data.primitives), device_(&device), allocator_(device)
+{
+    upload(device, data.vertices, data.indices);
+}
+
+void Mesh::upload(VulkanDevice& device, const std::vector<Vertex>& vertices, const std::vector<uint32_t>& indices)
+{
     indexCount_ = static_cast<uint32_t>(indices.size());
 
     const vk::DeviceSize vertexBytes = sizeof(Vertex) * vertices.size();

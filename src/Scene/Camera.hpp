@@ -11,6 +11,7 @@ class Window;
 
 class Camera {
 public:
+    void fit(glm::vec3 center, float radius);
     void setHome(const glm::vec3& position, const glm::vec3& target);
     void update(Window& window, float deltaSeconds);
     [[nodiscard]] glm::mat4 viewMatrix() const;
@@ -28,6 +29,7 @@ private:
     glm::vec3 position_ = homePosition_;
     float yawDegrees_ = homeYawDegrees_;
     float pitchDegrees_ = homePitchDegrees_;
+    float near_ = config::cameraNearPlane, far_ = config::cameraFarPlane;
     float moveSpeed_ = config::cameraMoveSpeed;
     float mouseSensitivity_ = config::cameraMouseSensitivity;
 };

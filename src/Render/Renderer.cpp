@@ -22,9 +22,14 @@ namespace {
 constexpr uint32_t shadowSize = 2048;
 constexpr auto shadowUsage = vk::ImageUsageFlagBits::eDepthStencilAttachment | vk::ImageUsageFlagBits::eSampled;
 
-glm::mat4 lightMatrix(const glm::vec3& toSun)
+glm::mat4 lightMatrix(const glm::vec3& toSun, glm::vec3 center, float radius)
 {
-    const glm::vec3 center{0.0F, 0.0F, 3.0F};
+    if (radius > 0) {
+        float r = 1.05f*radius;
+        auto proj = glm::orthoRH_ZO(-r,r,-r,r,r,3*r);
+        proj[1][1] *= -1;
+        return proj * glm::lookAtRH(center+2*r*toSun,center,glm::vec3(0,0,1));
+    }
     const auto view = glm::lookAtRH(center + 41.0F * toSun, center, glm::vec3{0, 0, 1});
     auto projection = glm::orthoRH_ZO(-24.0F, 24.0F, -24.0F, 24.0F, 1.0F, 81.0F);
     projection[1][1] *= -1.0F;
@@ -194,7 +199,7 @@ DrawCounts Renderer::drawFrame(const Camera& camera, const glm::vec3& toSun, Sha
         .view = camera.viewMatrix(),
         .projection = camera.projectionMatrix(static_cast<float>(extent.width) / static_cast<float>(extent.height)),
         .toSun = glm::vec4{toSun, 0.0F},
-        .lightVP = lightMatrix(toSun),
+        .lightVP = lightMatrix(toSun, lightCenter_, lightRadius_),
         .shadowMode = mode,
         .debug = settings,
     });
@@ -249,23 +254,34 @@ DrawCounts Renderer::drawFrame(const Camera& camera, const glm::vec3& toSun, Sha
 }
 
 void Renderer::drawObjects(vk::raii::CommandBuffer& commandBuffer, std::span<const RenderObject> objects,
-                           bool bindMaterials)
+                           bool mainPass)
 {
+    bool blending = false;
     for (const RenderObject& object : objects) {
         require(object.mesh && object.material, "RenderObject has null Mesh or Material");
+        const auto& mat = object.material->description();
+        if (mat.alphaMode == AlphaMode::Blend) {
+            if (!mainPass) continue;
+            if (!blending) commandBuffer.bindPipeline(vk::PipelineBindPoint::eGraphics, pipeline_->blend());
+            blending = true;
+        }
+        commandBuffer.setCullMode(mat.doubleSided || (!mainPass && !mat.pbr)
+            ? vk::CullModeFlagBits::eNone : vk::CullModeFlagBits::eBack);
+        commandBuffer.setFrontFace(glm::determinant(glm::mat3(object.model)) < 0
+            ? vk::FrontFace::eClockwise : vk::FrontFace::eCounterClockwise);
         const std::array vertexBuffers{object.mesh->vertexBuffer()};
         constexpr std::array<vk::DeviceSize, 1> offsets{0};
         commandBuffer.bindVertexBuffers(0, vertexBuffers, offsets);
         commandBuffer.bindIndexBuffer(object.mesh->indexBuffer(), 0, vk::IndexType::eUint32);
-        if (bindMaterials) {
+        {
             const std::array materialSet{object.material->descriptorSet()};
             commandBuffer.bindDescriptorSets(
                 vk::PipelineBindPoint::eGraphics, pipeline_->layout(), 1, materialSet, {});
         }
         const std::array pushData{object.model};
         commandBuffer.pushConstants<glm::mat4>(pipeline_->layout(), vk::ShaderStageFlagBits::eVertex, 0, pushData);
-        commandBuffer.drawIndexed(object.mesh->indexCount(), 1, 0, 0, 0);
-        if (bindMaterials) {
+        commandBuffer.drawIndexed(object.count, 1, object.first, 0, 0);
+        if (mainPass) {
             ++counts_.main;
             ++counts_.instances;
         } else {

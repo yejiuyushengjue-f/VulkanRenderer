@@ -1,6 +1,7 @@
 #include "Scene/Scene.hpp"
 
 #include "Scene/RenderObject.hpp"
+#include "Resource/Mesh.hpp"
 
 #include <limits>
 #include <stdexcept>
@@ -89,13 +90,31 @@ void Scene::clear() noexcept
     indices_.clear();
 }
 
+ObjectId Scene::addImported(const Mesh& mesh, std::vector<const Material*> defaults, glm::mat4 world, std::string name)
+{
+    require(!defaults.empty() && defaults.size()==mesh.primitives().size(), "Invalid primitive materials");
+    auto id = addObject(mesh,*defaults.front(),{},std::move(name));
+    auto& object = objects_.back();
+    object.material = nullptr;
+    object.defaults = std::move(defaults);
+    object.importedWorld = world;
+    return id;
+}
+
 void Scene::collectRenderObjects(std::vector<RenderObject>& output) const
 {
     output.clear();
     output.reserve(objects_.size());
     for (const SceneObject& object : objects_) {
         if (object.visible) {
-            output.push_back({object.mesh, object.material, object.transform.matrix()});
+            const auto model = object.transform.matrix() * object.importedWorld;
+            size_t i = 0;
+            for (const auto& part : object.mesh->primitives()) {
+                auto* mat = object.material ? object.material : object.defaults.at(i);
+                auto center = model * glm::vec4((part.low+part.high)*0.5f,1);
+                output.push_back({object.mesh, mat, model, part.firstIndex, part.count, glm::vec3(center)});
+                ++i;
+            }
         }
     }
 }

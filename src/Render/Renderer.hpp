@@ -40,6 +40,7 @@ struct DrawCounts {
 
 class Renderer {
 public:
+    void fitLight(glm::vec3 center, float radius) { lightCenter_=center; lightRadius_=radius; }
     Renderer(Window& window, const VulkanContext& context, VulkanDevice& device,
              std::array<float, 4> clearColor, bool instanceInput);
 
@@ -64,9 +65,11 @@ public:
     [[nodiscard]] size_t swapchainImageCount() const noexcept { return swapchain_.imageCount(); }
 
 private:
+    glm::vec3 lightCenter_{0,0,3};
+    float lightRadius_{};
     void createShadowMap();
     void recordShadow(vk::raii::CommandBuffer& cmd, uint32_t frameIndex, std::span<const RenderObject> objects);
-    void drawObjects(vk::raii::CommandBuffer& cmd, std::span<const RenderObject> objects, bool bindMaterials);
+    void drawObjects(vk::raii::CommandBuffer& cmd, std::span<const RenderObject> objects, bool mainPass);
     void drawInstances(vk::raii::CommandBuffer& cmd, const RenderObject& object, uint32_t batchSize);
     void createAttachments();
     void createFrameDescriptors();

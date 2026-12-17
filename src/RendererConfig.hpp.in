@@ -21,6 +21,7 @@ inline constexpr std::string_view demoModelPath = "assets/models/@VR_DEMO_MODEL_
 inline constexpr std::string_view demoTexturePath = "assets/textures/@VR_DEMO_TEXTURE_FILE@";
 inline constexpr std::string_view instanceVertexPath = "shaders/@VR_INSTANCE_VERTEX_SHADER@.spv";
 inline constexpr std::string_view instanceFragmentPath = "shaders/@VR_INSTANCE_FRAGMENT_SHADER@.spv";
+inline constexpr std::string_view shadowFragmentPath = "shaders/@VR_SHADOW_FRAGMENT_SHADER@.spv";
 inline constexpr std::string_view shadowShaderPath = "shaders/@VR_SHADOW_SHADER@.spv";
 inline constexpr std::string_view debugVertexPath = "shaders/@VR_DEBUG_VERTEX_SHADER@.spv";
 inline constexpr std::string_view debugFragmentPath = "shaders/@VR_DEBUG_FRAGMENT_SHADER@.spv";

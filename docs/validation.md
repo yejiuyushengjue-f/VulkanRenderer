@@ -72,11 +72,28 @@ run.sh 默认 Ninja、Debug 和脚本旁 build，转发所有位置参数给可�
 
 ## 调试系统
 
-在独立构建目录检查 Debug AUTO、Debug OFF、Release AUTO。对生成的七个 SPIR-V 使用 `spirv-val --target-env vulkan1.3`。支持该配置的 SDK 可在单独 PowerShell 进程设置 `$env:VK_LAYER_VALIDATE_SYNC="1"`，检查 SDK 层设置、完整输出和退出状态。截图运行单独记录注入层消息。
+在独立构建目录检查 Debug AUTO、Debug OFF、Release AUTO。对生成的八个 SPIR-V 使用 `spirv-val --target-env vulkan1.3`。支持该配置的 SDK 可在单独 PowerShell 进程设置 `$env:VK_LAYER_VALIDATE_SYNC="1"`，检查 SDK 层设置、完整输出和退出状态。截图运行单独记录注入层消息。
 
 运行 `.\build-debug\VulkanRenderer.exe --debug-test`，共 200 次主循环，前 180 次每 20 次切换一个视图，按冒烟配置缩放。启用面板时向 ImGui 注入 F1 并检查显隐。用 SDK 截图层 VK_LAYER_LUNARG_screenshot 设置 VK_SCREENSHOT_FRAMES 为 10,30,50,70,90,110,130,150,170,182,187,192,198，核对[视图表](plans/2026-12-17-debug-system-v1.md)、硬阴影、宽核、高偏移和恢复默认值。循环号和呈现号在跳帧时可能不同。关闭面板构建只测试视图。
 
 交互另查 F1–F3、1–6、滑块、重置、面板内右键与场景右键、连续调整窗口、最小化恢复和退出。检查面板不遮挡时默认光照、镜头与测试输出。区分 ImGui 队列注入和实际 GLFW 输入。回归原有自动测试和两档实例化，基准计时不含 UI。
+
+## 静态 glTF
+
+使用新输出目录，保留验证日志和原始截图。CPU 检查需要 Python 3，像素检查还需 Pillow 和 SDK 的 VK_LAYER_LUNARG_screenshot。像素探针以默认窗口和 sRGB 交换链为基准。
+
+```powershell
+python tools/test_gltf.py build-debug/VulkanRenderer.exe artifacts/gltf-cpu
+$env:VK_LAYER_VALIDATE_SYNC="1"
+.\build-debug\VulkanRenderer.exe --scene assets/gltf/TestScene.glb --smoke-test
+.\build-debug\VulkanRenderer.exe --scene assets/gltf/TestScene.gltf --validation-test
+python tools/test_gltf.py build-debug/VulkanRenderer.exe artifacts/gltf-pixels --gpu
+```
+
+- `--gltf-check FILE` 仅解析 CPU 数据，打印节点、层级变换、共享网格和生成属性计数。脚本比较两种封装，测试稀疏、错误范围、非法索引和冲突 CLI。用 `python tools/generate_gltf_test.py` 可重建自制样片。
+- `--material-test FILE` 在固定机位每十次循环换一项视图，不显示面板。脚本读取第 5 到 155 帧、间隔 10 帧。核对 sRGB 中灰和线性 ORM 经显示编码的差异、缺省值、UV、法线方向和强度、AO、各通道、遮罩投影、透明排序、过滤与寻址。空白或只读到清屏色不能判定通过。截图层带来的 General 消息与纯同步测试分别统计。
+- 从不同目录运行含空格绝对路径及程序旁相对路径，检查依赖丢失的诊断和退出码。另用 [FlightHelmet](https://github.com/KhronosGroup/glTF-Sample-Assets/tree/main/Models/FlightHelmet/glTF) 的外部资源版本及 [MetalRoughSpheres](https://github.com/KhronosGroup/glTF-Sample-Assets/tree/main/Models/MetalRoughSpheres/glTF-Binary) 的 GLB 检查材质和取景。记录来源、版本或哈希及许可，勿将第三方大模型打包进程序。
+- 交互时查看实物轮廓、金属反射、不同粗糙度的高光和阴影。测试 J/L、I/K 转动，D 平移，R 恢复，1–6 和 F1–F3，展开材质视图列表时相机应停止响应。检查缩放与最小化恢复。同步验证覆盖旧场景与外部资产，记录完整日志和退出状态。
 
 ## Windows MinGW GCC 启动检查
 

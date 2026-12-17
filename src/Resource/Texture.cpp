@@ -8,6 +8,7 @@
 
 #include <algorithm>
 #include <cmath>
+#include <climits>
 #include <fstream>
 #include <limits>
 #include <memory>
@@ -17,7 +18,15 @@
 namespace vr {
 
 namespace {
-constexpr vk::Format kTextureFormat = vk::Format::eR8G8B8A8Srgb;
+vk::SamplerAddressMode address(int wrap)
+{
+    switch (wrap) {
+    case 10497: return vk::SamplerAddressMode::eRepeat;
+    case 33071: return vk::SamplerAddressMode::eClampToEdge;
+    case 33648: return vk::SamplerAddressMode::eMirroredRepeat;
+    default: throw std::runtime_error("Invalid glTF sampler wrap");
+    }
+}
 }
 
 Texture::Texture(VulkanDevice& device, const std::filesystem::path& path)
@@ -64,8 +73,30 @@ Texture::Texture(VulkanDevice& device, const std::filesystem::path& path)
             throw std::runtime_error("Failed to load texture: " + filename);
         }
     }
+    upload(device, pixels, width, height, true, {}, true);
+}
+
+Texture::Texture(VulkanDevice& device, std::span<const std::byte> data, bool srgb, Sampling sampling, bool rawPixel)
+    : device_(&device), allocator_(device)
+{
+    if (rawPixel && data.size() == 4) {
+        upload(device, data.data(), 1, 1, srgb, sampling, false);
+        return;
+    }
+    require(!data.empty() && data.size() <= INT_MAX, "Invalid glTF image size");
+    int x, y, channels;
+    std::unique_ptr<stbi_uc, decltype(&stbi_image_free)> pixels(
+        stbi_load_from_memory(reinterpret_cast<const stbi_uc*>(data.data()), int(data.size()), &x, &y, &channels, 4),
+        stbi_image_free);
+    require(pixels != nullptr, "Cannot decode glTF image");
+    upload(device, pixels.get(), x, y, srgb, sampling, false);
+}
+
+void Texture::upload(VulkanDevice& device, const void* pixels, int width, int height, bool srgb, Sampling s, bool legacy)
+{
+    const auto kTextureFormat = srgb ? vk::Format::eR8G8B8A8Srgb : vk::Format::eR8G8B8A8Unorm;
     const vk::DeviceSize byteCount = static_cast<vk::DeviceSize>(width) * static_cast<vk::DeviceSize>(height) * 4;
-    const uint32_t mipLevels = static_cast<uint32_t>(std::floor(std::log2(std::max(width, height)))) + 1;
+    const uint32_t mipLevels = s.min < 9984 ? 1 : static_cast<uint32_t>(std::floor(std::log2(std::max(width, height)))) + 1;
 
     Buffer staging(device, allocator_, byteCount, vk::BufferUsageFlagBits::eTransferSrc,
                    vk::MemoryPropertyFlagBits::eHostVisible | vk::MemoryPropertyFlagBits::eHostCoherent);
@@ -84,7 +115,9 @@ Texture::Texture(VulkanDevice& device, const std::filesystem::path& path)
     });
 
     const auto formatProperties = device.physical().getFormatProperties(kTextureFormat);
-    require(static_cast<bool>(formatProperties.optimalTilingFeatures & vk::FormatFeatureFlagBits::eSampledImageFilterLinear),
+    const auto needed = vk::FormatFeatureFlagBits::eSampledImageFilterLinear |
+        vk::FormatFeatureFlagBits::eBlitSrc | vk::FormatFeatureFlagBits::eBlitDst;
+    require((formatProperties.optimalTilingFeatures & needed) == needed,
             "Texture format does not support linear mipmap blits");
 
     device.immediateSubmit([&](vk::raii::CommandBuffer& commandBuffer) {
@@ -140,19 +173,19 @@ Texture::Texture(VulkanDevice& device, const std::filesystem::path& path)
 
     view_ = ImageView(device, image_.handle(), kTextureFormat, vk::ImageAspectFlagBits::eColor, mipLevels);
     const vk::SamplerCreateInfo samplerInfo{
-        .magFilter = vk::Filter::eLinear,
-        .minFilter = vk::Filter::eLinear,
-        .mipmapMode = vk::SamplerMipmapMode::eLinear,
-        .addressModeU = vk::SamplerAddressMode::eRepeat,
-        .addressModeV = vk::SamplerAddressMode::eRepeat,
+        .magFilter = s.mag == 9728 ? vk::Filter::eNearest : vk::Filter::eLinear,
+        .minFilter = s.min % 2 ? vk::Filter::eLinear : vk::Filter::eNearest,
+        .mipmapMode = s.min >= 9986 ? vk::SamplerMipmapMode::eLinear : vk::SamplerMipmapMode::eNearest,
+        .addressModeU = address(s.u),
+        .addressModeV = address(s.v),
         .addressModeW = vk::SamplerAddressMode::eRepeat,
         .mipLodBias = 0.0F,
-        .anisotropyEnable = vk::True,
+        .anisotropyEnable = legacy,
         .maxAnisotropy = device.properties().limits.maxSamplerAnisotropy,
         .compareEnable = vk::False,
         .compareOp = vk::CompareOp::eAlways,
         .minLod = 0.0F,
-        .maxLod = static_cast<float>(mipLevels),
+        .maxLod = static_cast<float>(mipLevels - 1),
         .borderColor = vk::BorderColor::eIntOpaqueBlack,
         .unnormalizedCoordinates = vk::False,
     };

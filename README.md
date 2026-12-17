@@ -27,18 +27,31 @@ cmake --build build-portfolio --parallel 2
 
 默认进入海滨庄园。保留可执行文件旁的 `assets/` 与 `shaders/`。加 `--demo` 可进入原四物体场景，加 `--shadow-test` 可按固定顺序复现全景和露台对照。后者运行 200 次循环便退出，截图需另启 SDK 截图层。
 
+## 加载 glTF 2.0 场景
+
+```powershell
+.\build-portfolio\VulkanRenderer.exe --scene assets/gltf/TestScene.glb
+.\build-portfolio\VulkanRenderer.exe --scene assets/gltf/TestScene.gltf
+```
+
+两条命令显示同一组材质样片。左右两组共享网格，右侧经过镜像和缩放。上方有法线贴图和棋盘镂空，下方有自发光及重叠透明面。把路径换成本地模型即可查看自己的资产，含空格的路径用双引号包围。相对路径先查找当前工作目录，再查找程序目录。外部图片和二进制数据需保持相对模型的目录结构。
+
+支持静态三角形、节点层级、多材质、顶点色、两套 UV 及核心 Metallic-Roughness 材质。初始取景、移动速度和阴影范围随模型调整。用 F2 查看基础色、世界法线、两套 UV、法线贴图、金属度、粗糙度、AO、自发光与 Alpha。方向光配合简单环境光，金属表面没有环境反射。透明按图元中心排序，相互穿插时可能出现前后顺序误差。
+
+首版无动画播放、蒙皮、变形目标、压缩几何、KTX2 或材质扩展。仅加载可信本地资产，解析器会读取模型引用的外部资源。查看[导入流程与材质布局](docs/architecture.md#静态-gltf-与材质)及[验证方法](docs/validation.md#静态-gltf)。
+
 ## 控制
 
 - `W/S`：前进/后退
 - `A/D`：左移/右移
 - `Q/E`：下降/上升
 - `Left Shift`：加速
-- 按住鼠标右键：控制视角
+- 按住鼠标右键拖动或使用 `J/L` 左右、`I/K` 上下调整视角
 - `R`：回到当前场景的起始视角，保留当前光向
 - 主键盘 `1` / `2`：切换正面光（默认）与右侧光，庄园与演示均可用
 - 主键盘 `3` / `4` / `5`：关闭阴影效果、硬阴影、3×3 PCF
 - 主键盘 `6`：查看光源深度图（近暗远亮），按 F3 保留算法返回，3、4、5 切换算法并返回
-- `F1` 打开或关闭 Dear ImGui 面板，`F2` 轮换九种视图，`F3` 返回 Final。面板捕获输入时先点击场景再操作相机。
+- `F1` 打开或关闭 Dear ImGui 面板，`F2` 轮换十六种视图，`F3` 返回 Final。面板捕获输入时先点击场景再操作相机。
 - 在 Lighting 和 Shadow 调节光向、环境光、直接光、接收端 Bias 和 PCF 半径。Restore defaults 恢复渲染参数。标题栏显示当前视图与算法。
 - CMake 配置 `-DVR_ENABLE_DEBUG_UI=AUTO` 默认只为 Debug 构建面板，ON 强制启用，OFF 仅保留轻量视图。普通测试和基准不启动面板。单独运行 `--debug-test` 轮播视图并自动退出。
 - [完整调试系统设计](docs/plans/2026-12-17-debug-system-design.md) · [首期实现、截图和限制](docs/plans/2026-12-17-debug-system-v1.md)
@@ -127,8 +140,8 @@ BUILD_TYPE=Release ./run.sh
 若出现 `cc1plus.exe: out of memory`，可用 `CMAKE_BUILD_PARALLEL_LEVEL=1 ./run.sh`
 串行继续构建，已完成的编译会复用；也可将该变量设为其他正整数调整并发。
 
-CMake 会把 `shaders/` 中的 textured_mesh、shadow、depth_debug 和 instance_mesh 共七个 Shader 编译为
-SPIR-V，并将它们、庄园资产和多物体演示资产复制到可执行文件旁。运行时以可执行文件目录为
+CMake 会把 `shaders/` 中的 textured_mesh、shadow、depth_debug 和 instance_mesh 共八个 Shader 编译为
+面向 Vulkan 1.3 的 SPIR-V 1.5，并将它们、glTF 样片、庄园资产和多物体演示资产复制到可执行文件旁。运行时以可执行文件目录为
 基准解析资源，因此可以从任意工作目录启动程序。修改 GLSL 后再次构建只会
 重新编译受影响的 Shader。
 
@@ -187,4 +200,4 @@ Validation Layer。Debug 构建启用 `VK_LAYER_KHRONOS_validation`；Release
 - `src/Scene`：Camera、Scene/SceneObject、Transform、RenderObject
 - `assets`：模型和纹理
 - `shaders`：GLSL Shader 源码
-- `deps`：随项目分发的 GLFW、GLM、stb_image 和 tinyobjloader
+- `deps`：随项目分发的 GLFW、GLM、stb_image、tinyobjloader、ImGui 和 [glTF 相关依赖](deps/gltf-sources.md)
