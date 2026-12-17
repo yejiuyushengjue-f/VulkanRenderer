@@ -4,9 +4,10 @@
 
 ## 文档入口
 
+- [开发工作流](docs/workflow.md)：按影响和契约风险选择 S/M/L。只读免写，S 在对话中简述，M 合并确认 Spec 和 Plan，L 先确认 Spec 再确认 Plan。
 - [docs/architecture.md](docs/architecture.md)：渲染流程、资源所有权、在途帧、Descriptor 和同步约定。涉及渲染、资源生命周期或同步的修改，先阅读此文。
 - [docs/validation.md](docs/validation.md)：构建命令、日志与画面检查、验证证据要求。
-- [docs/plans/](docs/plans/)：每次任务的详细设计方案。方案记录目标、接口、资源与同步、验证方法和完成状态，不作为已实现功能的证明。
+- [docs/plans/](docs/plans/)：M/L 任务的方案与验证记录。方案不作为已实现功能的证明。
 - [README.md](README.md)：运行方式、配置项和用户控制。
 
 ## 技术基线
