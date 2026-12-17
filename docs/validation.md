@@ -69,3 +69,15 @@ run.sh 默认 Ninja、Debug 和脚本旁 build，转发所有位置参数给可�
 - 历史摘要若无原始日志，应注明来源和局限；不能作为当前代码回归通过的证明。
 
 纯文档修改只检查事实、链接和格式，除非出现新的实现疑点需要验证，不要求重复完整 GPU 构建。不要为验证文档而修改渲染源码。
+
+## 调试系统
+
+在独立构建目录检查 Debug AUTO、Debug OFF、Release AUTO。对生成的七个 SPIR-V 使用 `spirv-val --target-env vulkan1.3`。支持该配置的 SDK 可在单独 PowerShell 进程设置 `$env:VK_LAYER_VALIDATE_SYNC="1"`，检查 SDK 层设置、完整输出和退出状态。截图运行单独记录注入层消息。
+
+运行 `.\build-debug\VulkanRenderer.exe --debug-test`，共 200 次主循环，前 180 次每 20 次切换一个视图，按冒烟配置缩放。启用面板时向 ImGui 注入 F1 并检查显隐。用 SDK 截图层 VK_LAYER_LUNARG_screenshot 设置 VK_SCREENSHOT_FRAMES 为 10,30,50,70,90,110,130,150,170,182,187,192,198，核对[视图表](plans/2026-12-17-debug-system-v1.md)、硬阴影、宽核、高偏移和恢复默认值。循环号和呈现号在跳帧时可能不同。关闭面板构建只测试视图。
+
+交互另查 F1–F3、1–6、滑块、重置、面板内右键与场景右键、连续调整窗口、最小化恢复和退出。检查面板不遮挡时默认光照、镜头与测试输出。区分 ImGui 队列注入和实际 GLFW 输入。回归原有自动测试和两档实例化，基准计时不含 UI。
+
+## Windows MinGW GCC 启动检查
+
+构建后以 `objdump -p <exe>` 查看 DLL Name，确认没有 libstdc++、libgcc_s 或 libwinpthread 的动态依赖。保留原 PATH，从资源管理器双击或使用 ShellExecute 无参数启动，确认标题刷新、场景出现且可正常关闭。Vulkan Loader 仍由系统提供。更换工具链或链接选项时复查 Debug 和 Release。

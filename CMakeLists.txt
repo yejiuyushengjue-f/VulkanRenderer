@@ -119,7 +119,22 @@ set(RENDERER_SOURCES
     src/Scene/Scene.cpp
 )
 
+set(VR_ENABLE_DEBUG_UI AUTO CACHE STRING "Dear ImGui: AUTO (Debug only), ON or OFF")
+set_property(CACHE VR_ENABLE_DEBUG_UI PROPERTY STRINGS AUTO ON OFF)
+set(ui_enabled "${VR_ENABLE_DEBUG_UI}")
+if(VR_ENABLE_DEBUG_UI STREQUAL "AUTO")
+    set(ui_enabled "$<CONFIG:Debug>")
+endif()
+add_library(debug_imgui STATIC EXCLUDE_FROM_ALL
+    deps/imgui/imgui.cpp deps/imgui/imgui_draw.cpp deps/imgui/imgui_tables.cpp
+    deps/imgui/imgui_widgets.cpp deps/imgui/backends/imgui_impl_glfw.cpp
+    deps/imgui/backends/imgui_impl_vulkan.cpp)
+target_include_directories(debug_imgui SYSTEM PUBLIC deps/imgui)
+target_link_libraries(debug_imgui PUBLIC Vulkan::Vulkan glfw)
+list(APPEND RENDERER_SOURCES "$<$<BOOL:${ui_enabled}>:src/Debug/DebugUI.cpp>")
 add_executable(VulkanRenderer ${RENDERER_SOURCES})
+target_link_libraries(VulkanRenderer PRIVATE "$<$<BOOL:${ui_enabled}>:debug_imgui>")
+target_compile_definitions(VulkanRenderer PRIVATE VR_DEBUG_UI=$<BOOL:${ui_enabled}>)
 set_target_properties(VulkanRenderer PROPERTIES
     CXX_STANDARD 20
     CXX_STANDARD_REQUIRED ON
@@ -140,6 +155,10 @@ target_include_directories(VulkanRenderer SYSTEM PRIVATE
     "${CMAKE_CURRENT_SOURCE_DIR}/deps/tinyobjloader"
 )
 target_link_libraries(VulkanRenderer PRIVATE Vulkan::Vulkan glfw glm::glm)
+if(MINGW AND CMAKE_CXX_COMPILER_ID STREQUAL "GNU")
+    # Keep GCC runtimes independent of other toolchains on the desktop PATH.
+    target_link_options(VulkanRenderer PRIVATE -static)
+endif()
 target_compile_options(VulkanRenderer PRIVATE
     $<$<CXX_COMPILER_ID:GNU,Clang>:-Wall;-Wextra;-Wpedantic>
     $<$<CXX_COMPILER_ID:MSVC>:/W4;/permissive->

@@ -25,6 +25,7 @@ public:
     [[nodiscard]] bool consumeFramebufferResized() noexcept;
     [[nodiscard]] glm::dvec2 consumeMouseDelta();
 
+    void captureInput(bool keyboard, bool mouse) { blockKeys_ = keyboard; blockMouse_ = mouse; }
     void pollEvents() const noexcept;
     void waitEvents() const noexcept;
     void requestClose() noexcept;
@@ -36,6 +37,7 @@ private:
 
     GLFWwindow* window_ = nullptr;
     bool framebufferResized_ = false;
+    bool blockKeys_ = false, blockMouse_ = false;
     bool mouseCaptured_ = false;
     bool firstMouseSample_ = true;
     glm::dvec2 lastMousePosition_{0.0, 0.0};

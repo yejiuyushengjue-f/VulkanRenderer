@@ -25,7 +25,7 @@ Window::~Window()
 }
 
 bool Window::shouldClose() const noexcept { return glfwWindowShouldClose(window_) == GLFW_TRUE; }
-bool Window::keyDown(int key) const noexcept { return glfwGetKey(window_, key) == GLFW_PRESS; }
+bool Window::keyDown(int key) const noexcept { return !blockKeys_ && glfwGetKey(window_, key) == GLFW_PRESS; }
 bool Window::mouseButtonDown(int button) const noexcept { return glfwGetMouseButton(window_, button) == GLFW_PRESS; }
 
 std::pair<int, int> Window::framebufferSize() const noexcept
@@ -43,7 +43,7 @@ bool Window::consumeFramebufferResized() noexcept
 
 glm::dvec2 Window::consumeMouseDelta()
 {
-    const bool wantsCapture = mouseButtonDown(GLFW_MOUSE_BUTTON_RIGHT);
+    const bool wantsCapture = !blockMouse_ && mouseButtonDown(GLFW_MOUSE_BUTTON_RIGHT);
     if (wantsCapture != mouseCaptured_) {
         mouseCaptured_ = wantsCapture;
         firstMouseSample_ = true;

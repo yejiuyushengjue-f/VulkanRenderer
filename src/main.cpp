@@ -37,6 +37,10 @@ int main(int argc, char** argv)
         bool sunTest = false;
         bool shadowTest = false;
         for (int index = 1; index < argc; ++index) {
+            if (std::string_view{argv[index]} == "--debug-test" && argc != 2) {
+                std::cerr << "Use --debug-test alone\n";
+                return EXIT_FAILURE;
+            }
             if (std::string_view{argv[index]} == "--smoke-test") {
                 smokeTest = true;
             } else if (std::string_view{argv[index]} == "--validation-test") {
@@ -61,13 +65,14 @@ int main(int argc, char** argv)
             std::cerr << "Each lighting test requires the default estate and fixed window size\n";
             return EXIT_FAILURE;
         }
+        const bool debugTest = argc == 2 && std::string_view{argv[1]} == "--debug-test";
         vr::Application application(demo || sceneTest ? vr::ScenePreset::Demo : vr::ScenePreset::Estate);
-        const auto frames = shadowTest ? 200U : sunTest ? 60U :
+        const auto frames = debugTest ? 200U : shadowTest ? 200U : sunTest ? 60U :
             (smokeTest || sceneTest) ? vr::config::smokeTestFrames : 0U;
         application.run(frames,
-                        smokeTest || validationTest || sceneTest,
+                        debugTest || smokeTest || validationTest || sceneTest,
                         validationTest ? vr::config::validationTestSeconds : 0.0F,
-                        sceneTest, sunTest, shadowTest);
+                        sceneTest, sunTest, shadowTest, debugTest);
         return EXIT_SUCCESS;
     } catch (const std::exception& error) {
         std::cerr << "Fatal error: " << error.what() << '\n';

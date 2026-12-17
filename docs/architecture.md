@@ -75,7 +75,7 @@ Renderer::drawInstances 每帧绑定一次顶点与实例缓冲、索引缓冲�
 
 Renderer 在主绘制前用 Dynamic Rendering 从光源方向绘制最近深度。输入是相同的可见对象快照、位置、索引、模型推送和光矩阵。深度管线双面绘制，无片元阶段和颜色附件。Renderer 要求设备支持 D32_SFLOAT 的 optimal 深度附件与采样组合，固定 2048×2048、1×、单 mip 单层，清到 1，Less 测试，Store 保存。格式或尺寸不支持时初始化失败。图像与 View 由 Renderer 持有，最近邻非比较采样器使用白色边界。set 0 binding 1 为一个 Fragment CombinedImageSampler，帧布局由三个管线共用，所有帧 Set 初始化时都指向这张图，深度绘制只使用 binding 0。关闭阴影也生成图，仅跳过主画面的比较。
 
-光源相机从 (0,0,3) 沿指向太阳的单位向量退后 41，Z 向上。正交范围 ±24，近远面 1 和 81，投影翻转 Y，两阶段均用正高度 viewport。主顶点阶段把同一光矩阵乘世界位置，经 location 3 传入片元。除以 W 后只将 XY 从 [-1,1] 映射到 [0,1]，Z 保持 Vulkan 的 [0,1]。W 非正、深度出界或 UV 不在 [0,1) 时按全亮，边缘越界 tap 读深度 1。模式 0/1/2 对应全亮、中心比较、九个相邻 texel 的比较结果平均；模式 3 直接显示原始正交深度。光源光栅偏移 constant 2、slope 1.75，接收端从参考深度减 0.00005。偏移降低斜面自阴影，也可能使接触阴影脱离，固定范围不保证远处地块覆盖。
+光源相机从 (0,0,3) 沿指向太阳的单位向量退后 41，Z 向上。正交范围 ±24，近远面 1 和 81，投影翻转 Y，两阶段均用正高度 viewport。主顶点阶段把同一光矩阵乘世界位置，经 location 3 传入片元。除以 W 后只将 XY 从 [-1,1] 映射到 [0,1]，Z 保持 Vulkan 的 [0,1]。W 非正、深度出界或 UV 不在 [0,1) 时按全亮，边缘越界 tap 读深度 1。模式 0/1/2 对应全亮、中心比较、方形核内比较结果平均（默认 3×3，可调半径 0–3）；模式 3 直接显示原始正交深度。光源光栅偏移 constant 2、slope 1.75，接收端从参考深度减可调 Bias（默认 0.00005）。偏移降低斜面自阴影，也可能使接触阴影脱离，固定范围不保证远处地块覆盖。
 
 阴影图由同一 Graphics Queue 跨帧共享，所有屏障只作用于 depth、mip 0、layer 0，队列族忽略。初次 Undefined → DepthAttachmentOptimal，源 None/None，目标 Early|LateFragmentTests/DepthStencilAttachmentRead|Write，开始清空与深度测试。提交成功后才记录已初始化。此后每帧：
 
@@ -111,7 +111,7 @@ acquire 返回 Suboptimal 本身在当前代码中不立即触发重建；后续
 
 Camera UBO 为 HostVisible | HostCoherent 并持续 mapping。CPU 在等待该槽旧 Fence 之后、新提交之前一起写入矩阵、光向和模式。Vertex Shader 读取矩阵，Fragment Shader 读取光向和模式。`Buffer::write` 只有 memcpy，没有 non-coherent flush；新增非 coherent 映射必须补 flush/invalidate 规则。
 
-set 0 / binding 0 是一个 Vertex | Fragment UniformBuffer，Renderer 按在途帧持有 F 个 Set，初始化时绑定对应 FrameContext 的 Buffer，range 为 sizeof(CameraUniform)。std140 的 view、projection、toSun (vec4，w 保留)、lightVP、shadowMode (uint) 偏移为 0/64/128/144/208，总大小 224 字节。set 1 / binding 0 是一个 Fragment CombinedImageSampler，每个 Material 持有一个静态 Set。Model mat4 仍为 64 字节 Vertex Push Constant。Vertex location 0/1/2/3 为 position/color/UV/normal，偏移 0/12/24/32，步长 44 字节。帧池新增 F 个 CombinedImageSampler，Material 写入不变，总 Set 数 F + M。DescriptorSet 仅引用资源，不延长资源寿命；当前无 update-after-bind，静态材质 Set 创建后不更新。
+set 0 / binding 0 是一个 Vertex | Fragment UniformBuffer，Renderer 按在途帧持有 F 个 Set，初始化时绑定对应 FrameContext 的 Buffer，range 为 sizeof(CameraUniform)。std140 的 view、projection、toSun (vec4，w 保留)、lightVP、shadowMode (uint) 偏移为 0/64/128/144/208，后接 debugView、radius、bias、ambient、direct（偏移 212/216/220/224/228，前两项 int，其余 float），总大小 240 字节。set 1 / binding 0 是一个 Fragment CombinedImageSampler，每个 Material 持有一个静态 Set。Model mat4 仍为 64 字节 Vertex Push Constant。Vertex location 0/1/2/3 为 position/color/UV/normal，偏移 0/12/24/32，步长 44 字节。帧池新增 F 个 CombinedImageSampler，Material 写入不变，场景 Set 数 F + M。DescriptorSet 仅引用资源，不延长资源寿命；当前无 update-after-bind，静态材质 Set 创建后不更新。
 
 | 依赖 | 写入方或先行操作 | 读取方/后续操作 | 当前机制 |
 | --- | --- | --- | --- |
@@ -137,6 +137,14 @@ Texture 通过 stb_image 加载常用格式，并为轻量验收资产额外支�
 
 `immediateSubmit` 在 Graphics Queue 提交一次性命令并用局部 Fence 阻塞等待。Transfer Queue 当前未参与。`Image::transition` 使用 QueueFamilyIgnored，且 Buffer/Image 使用 Exclusive Sharing；该封装没有跨队列族 ownership transfer 接口。新增异步 transfer 不能直接沿用而不扩展 release/acquire 和 semaphore。
 
+## 调试视图与面板
+
+[首期设计](plans/2026-12-17-debug-system-v1.md)列出九种视图。Renderer 持有 DebugSettings，主线程在录制前编辑。应用经帧槽 Fence 等待后写入 CameraUniform，普通场景的顶点、片元与阴影顶点声明同步，实例化仍只读取前缀。交互深度视图独立于阴影算法。其他诊断输出在主片元阶段选择，不改变场景描述符、共享阴影图访问或上传路径。
+
+VR_ENABLE_DEBUG_UI 默认 AUTO，仅 Debug 链接。交互及专用调试测试由 Application 启动 Renderer 内的 DebugUI。GLFW 后端串接回调，保留 Window 用户指针。事件轮询后开始 UI 帧，分别屏蔽相机键盘和鼠标输入。面板显示上一轮场景统计，UI draw 不计入。DebugOverlay 在主绘制之后、endRendering 之前录制，使用相同颜色、深度格式和采样数，关闭深度测试与写入，颜色混合后使用原 Resolve 和 Present 路径。
+
+后端拥有独立 Pipeline Layout 和容量 32 的池，字体使用其 set 0 binding 0 的单个 Fragment CombinedImageSampler，由后端创建或更新纹理时写入。后端缓冲轮转数取 2、在途帧数、实际交换链图数的最大值，避免覆盖仍在使用的绘制数据。重建在设备空闲后重新初始化 Vulkan 后端，保留 GLFW 与 UI Context。Application 析构先等待设备，Renderer 内 UI 依次关闭 Vulkan、GLFW 后端和 Context，设备、窗口在此期间存活。
+
 ## 重建边界
 
 `Renderer::recreateSwapchain` 等待 framebuffer 非零（关闭时允许返回），Device waitIdle，释放共享颜色/深度 View 再释放 Image，调用 Swapchain 重建，再创建附件并重新创建 Graphics Pipeline。
@@ -154,7 +162,7 @@ Swapchain 重建保留局部 old Swapchain 直到新 Swapchain 创建完毕；�
 | 项目 | 当前实现/已知限制 | 正确性审查或验证状态 |
 | --- | --- | --- |
 | Buffer 上传同步 | Graphics copy + 主机 Fence 等待；copyTo 没有专用 Buffer Barrier | 当前路径端到端同步审查未完成；需核验 TransferWrite 到 Vertex/Index 读取的依赖，不能由历史零日志判定正确 |
-| 共享附件与 Mipmap Barrier | MSAA/Depth 跨帧共享，纹理逐级 blit/布局转换 | 已确认代码序列；完整依赖链及显式 Synchronization Validation 无已归档通过证据 |
+| 共享附件与 Mipmap Barrier | MSAA/Depth 跨帧共享，纹理逐级 blit/布局转换 | 已确认代码序列；完整依赖链仍需审查，显式验证运行范围见[调试任务记录](plans/2026-12-17-debug-system-v1.md) |
 | 能力与回退 | 纹理 blit 检查、格式/usage/sample 组合检查和失败回退范围见设备表 | 跨设备兼容性未验证；已识别检查范围，不等同于已证实运行缺陷 |
 | 资源销毁 | 正常 run 结束 waitIdle；没有通用延迟删除机制 | 异常退出时 GPU 在途资源释放安全性待审查和测试 |
 | 队列与内存扩展 | Transfer Queue 未参与上传；Image Barrier 无族间转移接口；Buffer::write 无 non-coherent flush | 异步跨族上传、non-coherent 写入不能宣称已支持 |

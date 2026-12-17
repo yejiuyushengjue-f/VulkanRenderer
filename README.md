@@ -16,10 +16,9 @@ C++20 · Vulkan 1.3 · Windows　[快速开始](#windows-快速开始) · [控�
 
 准备 CMake 3.29+、Ninja、支持 C++20 的编译器、Vulkan SDK（含 glslc 和 Vulkan-Hpp）及支持 Vulkan 1.3 的驱动。项目自带 GLFW、GLM、stb_image 和 tinyobjloader。设备需支持动态渲染、Synchronization2、各向异性、采样着色、同队列族图形与呈现，以及 D32_SFLOAT 单采样深度附件和采样。完整要求见[设备筛选](docs/architecture.md)。
 
-在项目根目录打开 PowerShell。以下使用 MinGW 和一个新的构建目录。首行仅调整本次会话的 DLL 搜索顺序，避免其他软件的同名运行库抢先加载。
+在项目根目录打开 PowerShell。以下使用 MinGW GCC 和一个新的构建目录。构建时静态链接 GCC 运行库，完成后可直接双击输出目录中的 `VulkanRenderer.exe`，无需调整 PATH。旧构建目录需重新构建一次。
 
 ```powershell
-$env:Path="$(Split-Path (Get-Command g++.exe).Source);$env:Path"
 cmake -S . -B build-portfolio -G Ninja -DCMAKE_BUILD_TYPE=Release
 cmake --build build-portfolio --parallel 2
 .\build-portfolio\VulkanRenderer.exe --smoke-test
@@ -38,7 +37,11 @@ cmake --build build-portfolio --parallel 2
 - `R`：回到当前场景的起始视角，保留当前光向
 - 主键盘 `1` / `2`：切换正面光（默认）与右侧光，庄园与演示均可用
 - 主键盘 `3` / `4` / `5`：关闭阴影效果、硬阴影、3×3 PCF
-- 主键盘 `6`：查看光源深度图（近暗远亮），按 3、4 或 5 返回
+- 主键盘 `6`：查看光源深度图（近暗远亮），按 F3 保留算法返回，3、4、5 切换算法并返回
+- `F1` 打开或关闭 Dear ImGui 面板，`F2` 轮换九种视图，`F3` 返回 Final。面板捕获输入时先点击场景再操作相机。
+- 在 Lighting 和 Shadow 调节光向、环境光、直接光、接收端 Bias 和 PCF 半径。Restore defaults 恢复渲染参数。标题栏显示当前视图与算法。
+- CMake 配置 `-DVR_ENABLE_DEBUG_UI=AUTO` 默认只为 Debug 构建面板，ON 强制启用，OFF 仅保留轻量视图。普通测试和基准不启动面板。单独运行 `--debug-test` 轮播视图并自动退出。
+- [完整调试系统设计](docs/plans/2026-12-17-debug-system-design.md) · [首期实现、截图和限制](docs/plans/2026-12-17-debug-system-v1.md)
 - `Esc`：退出
 
 ## GPU 实例化对照

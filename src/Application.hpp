@@ -24,7 +24,7 @@ public:
     ~Application() noexcept;
     void runInstanceTest(uint32_t count, const std::filesystem::path& benchmarkOutput = {});
     void run(uint32_t maximumFrames = 0, bool resizeSmokeTest = false,
-             float maximumSeconds = 0.0F, bool sceneTest = false, bool sunTest = false, bool shadowTest = false);
+             float maximumSeconds = 0.0F, bool sceneTest = false, bool sunTest = false, bool shadowTest = false, bool debugTest = false);
 
 private:
     void initializeEstateScene();

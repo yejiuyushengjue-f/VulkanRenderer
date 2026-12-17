@@ -6,6 +6,11 @@ layout(set = 0, binding = 0) uniform CameraBuffer {
     vec4 toSun;
     mat4 lightVP;
     uint shadowMode;
+    int debugView;
+    int radius;
+    float bias;
+    float ambient;
+    float direct;
 } camera;
 layout(push_constant) uniform ObjectPushConstants {
     mat4 model;

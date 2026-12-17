@@ -1,6 +1,9 @@
 #pragma once
 
 #include "Core/FrameContext.hpp"
+#if VR_DEBUG_UI
+#include "Debug/DebugUI.hpp"
+#endif
 #include "Core/Swapchain.hpp"
 #include "Render/Pipeline.hpp"
 #include "Resource/Buffer.hpp"
@@ -43,6 +46,11 @@ public:
     Renderer(const Renderer&) = delete;
     Renderer& operator=(const Renderer&) = delete;
 
+    DebugSettings settings{};
+#if VR_DEBUG_UI
+    DebugUI ui;
+    void startUI(Window& window, const VulkanContext& context);
+#endif
     void beginBenchmark();
     void finishBenchmark(const std::filesystem::path& output);
     void prepareInstances(std::span<const glm::mat4> models);

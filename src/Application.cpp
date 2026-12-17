@@ -328,7 +328,7 @@ void Application::applySceneTestStep(uint32_t frameNumber)
 }
 
 void Application::run(uint32_t maximumFrames, bool resizeSmokeTest, float maximumSeconds, bool sceneTest, bool sunTest,
-                      bool shadowTest)
+                      bool shadowTest, bool debugTest)
 {
     using clock = std::chrono::steady_clock;
     auto previous = clock::now();
@@ -341,6 +341,14 @@ void Application::run(uint32_t maximumFrames, bool resizeSmokeTest, float maximu
     const glm::vec3 frontSun = glm::normalize(glm::vec3{-0.3F, -1.0F, 0.75F});
     const glm::vec3 sideSun = glm::normalize(glm::vec3{1.0F, 0.3F, 0.75F});
     glm::vec3 toSun = frontSun;
+    auto& settings = renderer_.settings;
+    bool previousF2 = false;
+    DrawCounts counts{};
+#if VR_DEBUG_UI
+    if (debugTest || (!maximumFrames && !maximumSeconds && !resizeSmokeTest))
+        renderer_.startUI(window_, context_);
+
+#endif
     ShadowMode mode = sunTest ? ShadowMode::Off : ShadowMode::Pcf;
 
     if (sceneTest) {
@@ -353,6 +361,23 @@ void Application::run(uint32_t maximumFrames, bool resizeSmokeTest, float maximu
         const float deltaSeconds = std::chrono::duration<float>(now - previous).count();
         previous = now;
         elapsedSeconds += deltaSeconds;
+        if (debugTest) {
+            settings.view = (totalFrames / 20) % 9;
+            // Compare hard, wide PCF and high bias after the nine baseline views.
+            if (totalFrames == 180) mode = ShadowMode::Hard;
+            if (totalFrames == 185) { mode = ShadowMode::Pcf; settings.radius = 3; }
+            if (totalFrames == 190) settings.bias = 0.005F;
+            if (totalFrames == 195) settings = {};
+#if VR_DEBUG_UI
+            renderer_.ui.testToggle(totalFrames);
+#endif
+            if (totalFrames % 20 == 0) std::cout << "View: " << viewNames[settings.view] << '\n';
+        }
+#if VR_DEBUG_UI
+        renderer_.ui.update(deltaSeconds, {counts.main, counts.shadow, counts.instances,
+            scene_.objectCount(), renderObjects_.size(), resources_.meshCount(), resources_.textureCount(),
+            materials_.size()}, camera_, toSun, mode, settings);
+#endif
         if (shadowTest) {
             constexpr std::array modes{ShadowMode::Off, ShadowMode::Hard, ShadowMode::Pcf,
                                        ShadowMode::Depth, ShadowMode::Pcf};
@@ -373,14 +398,19 @@ void Application::run(uint32_t maximumFrames, bool resizeSmokeTest, float maximu
                 std::cout << "Sun test: loop=" << totalFrames + 1 << " direction="
                           << toSun.x << ',' << toSun.y << ',' << toSun.z << '\n';
             }
-        } else {
+        } else if (!debugTest) {
             camera_.update(window_, deltaSeconds);
             if (window_.keyDown(GLFW_KEY_1)) toSun = frontSun;
             if (window_.keyDown(GLFW_KEY_2)) toSun = sideSun;
+            const bool cycle = window_.keyDown(GLFW_KEY_F2);
+            if (cycle && !previousF2) settings.view = (settings.view + 1) % std::size(viewNames);
+            previousF2 = cycle;
+            if (window_.keyDown(GLFW_KEY_F3) || window_.keyDown(GLFW_KEY_3) ||
+                window_.keyDown(GLFW_KEY_4) || window_.keyDown(GLFW_KEY_5)) settings.view = 0;
             if (window_.keyDown(GLFW_KEY_3)) mode = ShadowMode::Off;
             if (window_.keyDown(GLFW_KEY_4)) mode = ShadowMode::Hard;
             if (window_.keyDown(GLFW_KEY_5)) mode = ShadowMode::Pcf;
-            if (window_.keyDown(GLFW_KEY_6)) mode = ShadowMode::Depth;
+            if (window_.keyDown(GLFW_KEY_6)) settings.view = 5;
         }
         if (sceneTest) {
             applySceneTestStep(totalFrames + 1);
@@ -393,7 +423,7 @@ void Application::run(uint32_t maximumFrames, bool resizeSmokeTest, float maximu
             scene_.setTransform(animatedObject_, transform);
         }
         scene_.collectRenderObjects(renderObjects_);
-        renderer_.drawFrame(camera_, toSun, mode, renderObjects_);
+        counts = renderer_.drawFrame(camera_, toSun, mode, renderObjects_);
 
         ++totalFrames;
         if (resizeSmokeTest && totalFrames == config::smokeResize1Frame) {
@@ -416,6 +446,9 @@ void Application::run(uint32_t maximumFrames, bool resizeSmokeTest, float maximu
             std::ostringstream title;
             title << config::windowTitle << " | " << std::fixed << std::setprecision(fpsPrecision) << fps
                   << " FPS | " << std::setprecision(frameTimePrecision) << frameMs << " ms";
+            constexpr const char* algorithms[] = {"Off", "Hard", "PCF", "Depth"};
+            title << " | " << viewNames[mode == ShadowMode::Depth ? 5 : settings.view]
+                  << " | " << algorithms[static_cast<unsigned>(mode)];
             window_.setTitle(title.str());
             frameCounter = 0;
             accumulatedMilliseconds = 0.0;
@@ -423,6 +456,7 @@ void Application::run(uint32_t maximumFrames, bool resizeSmokeTest, float maximu
         }
     }
     device_.waitIdle();
+    if (debugTest && totalFrames != 200) throw std::runtime_error("Incomplete debug view test");
     if (shadowTest && totalFrames != 200) {
         throw std::runtime_error("Shadow test stopped before both views completed");
     }

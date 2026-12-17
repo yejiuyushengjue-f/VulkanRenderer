@@ -14,12 +14,23 @@ class VulkanDevice;
 
 enum class ShadowMode : uint32_t { Off, Hard, Pcf, Depth };
 
+struct DebugSettings {
+    int view = 0;
+    int radius = 1;
+    float bias = 0.00005F;
+    float ambient = 0.30F;
+    float direct = 0.70F;
+};
+inline constexpr const char* viewNames[] = {"Final", "Albedo", "World Normal", "UV", "N.L",
+                                           "Shadow Map", "Shadow Visibility", "Light Space UV", "Light Space Depth"};
+
 struct CameraUniform {
     alignas(16) glm::mat4 view{1.0F};
     alignas(16) glm::mat4 projection{1.0F};
     alignas(16) glm::vec4 toSun{};
     alignas(16) glm::mat4 lightVP{1.0F};
     alignas(16) ShadowMode shadowMode = ShadowMode::Pcf;
+    DebugSettings debug{};
 };
 
 static_assert(sizeof(glm::mat4) == 64);
@@ -28,7 +39,9 @@ static_assert(offsetof(CameraUniform, projection) == 64);
 static_assert(offsetof(CameraUniform, toSun) == 128);
 static_assert(offsetof(CameraUniform, lightVP) == 144);
 static_assert(offsetof(CameraUniform, shadowMode) == 208);
-static_assert(sizeof(CameraUniform) == 224);
+static_assert(offsetof(CameraUniform, debug) == 212);
+static_assert(offsetof(DebugSettings, ambient) == 12 && sizeof(DebugSettings) == 20);
+static_assert(sizeof(CameraUniform) == 240);
 
 class FrameContext {
 public:

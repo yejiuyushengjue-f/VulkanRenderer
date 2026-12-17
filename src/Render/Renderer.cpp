@@ -196,6 +196,7 @@ DrawCounts Renderer::drawFrame(const Camera& camera, const glm::vec3& toSun, Sha
         .toSun = glm::vec4{toSun, 0.0F},
         .lightVP = lightMatrix(toSun),
         .shadowMode = mode,
+        .debug = settings,
     });
 
     auto& commandBuffer = frame.commandBuffer();
@@ -390,7 +391,7 @@ void Renderer::recordCommands(vk::raii::CommandBuffer& commandBuffer, uint32_t i
         commandBuffer.writeTimestamp2(vk::PipelineStageFlagBits2::eTopOfPipe, *timestamps_, query);
     }
     commandBuffer.beginRendering(renderingInfo);
-    const bool debug = mode == ShadowMode::Depth;
+    const bool debug = mode == ShadowMode::Depth || settings.view == 5;
     commandBuffer.bindPipeline(vk::PipelineBindPoint::eGraphics, debug ? pipeline_->debug() : pipeline_->handle());
     const auto extent = swapchain_.extent();
     const vk::Viewport viewport{0.0F, 0.0F, static_cast<float>(extent.width), static_cast<float>(extent.height), 0.0F, 1.0F};
@@ -419,6 +420,9 @@ void Renderer::recordCommands(vk::raii::CommandBuffer& commandBuffer, uint32_t i
     } else {
         drawObjects(commandBuffer, objects, true);
     }
+#if VR_DEBUG_UI
+    ui.overlay.draw(*commandBuffer);
+#endif
     commandBuffer.endRendering();
     if (timestampBits_) {
         commandBuffer.writeTimestamp2(vk::PipelineStageFlagBits2::eBottomOfPipe, *timestamps_, query + 1);
@@ -429,6 +433,13 @@ void Renderer::recordCommands(vk::raii::CommandBuffer& commandBuffer, uint32_t i
         vk::PipelineStageFlagBits2::eBottomOfPipe, {}, vk::ImageAspectFlagBits::eColor);
     commandBuffer.end();
 }
+
+#if VR_DEBUG_UI
+void Renderer::startUI(Window& window, const VulkanContext& context)
+{
+    ui.init(window, context, *device_, swapchain_, depthFormat_);
+}
+#endif
 
 void Renderer::recreateSwapchain()
 {
@@ -446,6 +457,9 @@ void Renderer::recreateSwapchain()
     depthView_.reset();
     depthImage_.reset();
     swapchain_.recreate();
+#if VR_DEBUG_UI
+    ui.rebuild();
+#endif
     createAttachments();
     pipeline_->recreate(swapchain_.format(), depthFormat_, device_->msaaSamples());
     static_cast<void>(window_->consumeFramebufferResized());

@@ -16,10 +16,11 @@ public:
     [[nodiscard]] glm::mat4 viewMatrix() const;
     [[nodiscard]] glm::mat4 projectionMatrix(float aspectRatio) const;
 
-private:
+    glm::vec3 position() const { return position_; }
     void reset();
     [[nodiscard]] glm::vec3 forward() const;
 
+private:
     glm::vec3 homePosition_{
         config::cameraPosition[0], config::cameraPosition[1], config::cameraPosition[2]};
     float homeYawDegrees_ = config::cameraYawDegrees;
